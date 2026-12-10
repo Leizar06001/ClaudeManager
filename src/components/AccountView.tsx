@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { api, errorMessage, type RemoteHost, type TmuxWindow } from '../api'
 import { ArchivesPanel } from './ArchivesPanel'
 import { LoginDialog } from './LoginDialog'
-import { ModelPicker } from './ModelPicker'
+import { ActivityLine, ModelPicker } from './ModelPicker'
 import { RcServersPanel } from './RcServersPanel'
 import { SessionsPanel } from './SessionsPanel'
 import { Badge, ErrorText, timeAgo, useAction } from './ui'
@@ -108,6 +108,7 @@ export function AccountView({
             </p>
           )}
           {account && <ModelPicker host={host} account={name} />}
+          {account && <ActivityLine host={host} account={name} />}
         </div>
         <div className="actions">
           {account && !account.signedIn && (

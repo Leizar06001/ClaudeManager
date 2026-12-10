@@ -60,6 +60,10 @@ export function HostView({
       )
       void queryClient.invalidateQueries({ queryKey: ['claudeSettings', host.id] })
     }
+    if (settings.activityHooks) {
+      await action.run('hooks', () => api.claudeHooksSet({ hostId: host.id, accounts: [created.name], enabled: true }))
+      void queryClient.invalidateQueries({ queryKey: ['claudeSettings', host.id] })
+    }
     onSelect({ kind: 'account', hostId: host.id, account: created.name })
   }
 

@@ -32,6 +32,8 @@ pub struct Settings {
     pub default_model: Option<String>,
     /// The effort new accounts start with (`None`: Claude Code's default).
     pub default_effort: Option<String>,
+    /// Install the activity hooks in accounts created from the app.
+    pub activity_hooks: bool,
 }
 
 /// A folder on a host, to start a session in for an account.
@@ -60,6 +62,7 @@ impl Default for Settings {
             favorites: Vec::new(),
             default_model: None,
             default_effort: None,
+            activity_hooks: true,
         }
     }
 }

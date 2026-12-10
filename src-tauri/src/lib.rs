@@ -48,6 +48,7 @@ pub fn run() {
             commands::rc_server_start,
             commands::rc_server_stop,
             commands::window_screen,
+            commands::window_screen_colored,
             commands::window_keys,
             commands::open_terminal,
             commands::ssh_keys_list,
@@ -64,6 +65,7 @@ pub fn run() {
             commands::host_health,
             commands::claude_settings_get,
             commands::claude_settings_set,
+            commands::claude_hooks_set,
             commands::open_in_claude,
             commands::open_claude_url,
         ])

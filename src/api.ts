@@ -41,10 +41,13 @@ export interface Settings {
   favorites: Favorite[]
   defaultModel: string | null
   defaultEffort: string | null
+  activityHooks: boolean
 }
 
 /** An account's settings.json: model, and effort per model id. */
-export type ClaudeSettings = { model: string | null; efforts: Record<string, string> } | { error: string }
+export type ClaudeSettings =
+  | { model: string | null; efforts: Record<string, string>; activity?: boolean }
+  | { error: string }
 
 export interface Favorite {
   id: string
@@ -193,6 +196,17 @@ export interface StartRcServerResult {
   attachCommand: string | null
 }
 
+/** A window's screen with its colors (SGR escapes) and scrollback: Claude Manager's server only. */
+export interface ColoredScreen {
+  text: string
+  width: number
+  height: number
+  /** How many of the first lines are scrollback. */
+  history: number
+  sessionId: string | null
+  remoteControl: boolean
+}
+
 export interface WindowScreen {
   text: string
   width: number
@@ -285,6 +299,8 @@ export const api = {
   rcServerStop: (a: HA & { pid: number }) => invoke<{ wasRunning: boolean }>('rc_server_stop', a),
 
   windowScreen: (a: HA & { windowId: string }) => invoke<WindowScreen>('window_screen', a),
+  windowScreenColored: (a: HA & { windowId: string; history: number }) =>
+    invoke<ColoredScreen>('window_screen_colored', a),
   windowKeys: (a: HA & { windowId: string; keys: WindowKey[] }) => invoke<WindowScreen>('window_keys', a),
   openTerminal: (hostId: string, attach: string) => invoke<void>('open_terminal', { hostId, attach }),
   sshKeysList: () => invoke<SshKey[]>('ssh_keys_list'),
@@ -303,6 +319,8 @@ export const api = {
     effort: string | null
     effortModels: string[]
   }) => invoke<Record<string, ClaudeSettings>>('claude_settings_set', a),
+  claudeHooksSet: (a: { hostId: string; accounts: string[] | null; enabled: boolean }) =>
+    invoke<Record<string, ClaudeSettings>>('claude_hooks_set', a),
   hostLimits: (hostId: string) => invoke<Record<string, AccountLimits>>('host_limits', { hostId }),
   hostHealth: (hostId: string) => invoke<Health>('host_health', { hostId }),
   hostUsage: (hostId: string, days: number) => invoke<UsageReport>('host_usage', { hostId, days }),

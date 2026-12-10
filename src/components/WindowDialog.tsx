@@ -1,10 +1,44 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
+import { markSeen, openWindows } from '../activity'
 import { api, errorMessage, type RemoteHost, type TmuxWindow, type WindowKey, tmuxAttach } from '../api'
 import { useContextMenu } from './ContextMenu'
 import { TerminalView } from './TerminalView'
 import { ErrorText, Modal, useAction } from './ui'
+
+/** Scrollback that comes with each look, and with "more". */
+const HISTORY = 200
+const MORE_HISTORY = 5000
+
+/** Hosts whose server has no colored screen (upstream's, or older than -cm.2). */
+const plainHosts = new Set<string>()
+
+interface Shown {
+  text: string
+  colored: boolean
+  width: number
+  height: number
+  history: number
+  sessionId: string | null
+  remoteControl: boolean
+}
+
+/** The screen with its colors when the host's server gives them, else plain. */
+async function look(hostId: string, account: string, windowId: string, history: number): Promise<Shown> {
+  if (!plainHosts.has(hostId)) {
+    try {
+      return { ...(await api.windowScreenColored({ hostId, account, windowId, history })), colored: true }
+    } catch (error) {
+      // No such route: a server without Claude Manager's additions (a
+      // missing account is `not_found` too, but says so).
+      const { code, message } = error as { code?: string; message?: string }
+      if (code !== 'not_found' || !/no such route/i.test(message ?? '')) throw error
+      plainHosts.add(hostId)
+    }
+  }
+  return { ...(await api.windowScreen({ hostId, account, windowId })), colored: false, history: 0 }
+}
 
 const KEYS: [string, string][] = [
   ['Entrée', 'Enter'],
@@ -30,12 +64,33 @@ export function WindowDialog({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const key = ['screen', host.id, account, window.windowId]
+  // Scrolled up in the scrollback: the screen waits, so what's read stays put.
+  const [away, setAway] = useState(false)
+  const [history, setHistory] = useState(HISTORY)
+  const [follow, setFollow] = useState(0)
+  const key = ['screen', host.id, account, window.windowId, history]
   const screen = useQuery({
     queryKey: key,
-    queryFn: () => api.windowScreen({ hostId: host.id, account, windowId: window.windowId }),
-    refetchInterval: 1_500,
+    queryFn: () => look(host.id, account, window.windowId, history),
+    refetchInterval: away ? false : 1_500,
+    placeholderData: (previous) => previous,
   })
+  function backToBottom() {
+    setHistory(HISTORY)
+    setFollow((n) => n + 1)
+  }
+  // Shown here: no notification for it, and what it did is seen.
+  useEffect(() => {
+    const key = `${host.id}/${window.windowId}`
+    openWindows.add(key)
+    return () => {
+      openWindows.delete(key)
+    }
+  }, [host.id, window.windowId])
+  const sessionId = screen.data?.sessionId
+  useEffect(() => {
+    if (sessionId) markSeen(host.id, sessionId)
+  }, [host.id, sessionId, screen.dataUpdatedAt])
   const [text, setText] = useState('')
   const action = useAction()
   const menu = useContextMenu()
@@ -44,7 +99,11 @@ export function WindowDialog({
     const after = await action.run('keys', () =>
       api.windowKeys({ hostId: host.id, account, windowId: window.windowId, keys }),
     )
-    if (after) queryClient.setQueryData(key, after)
+    if (!after) return
+    // Typing: back to what's live.
+    backToBottom()
+    if (screen.data?.colored) void queryClient.invalidateQueries({ queryKey: ['screen', host.id, account, window.windowId] })
+    else queryClient.setQueryData<Shown>(key, { ...after, colored: false, history: 0 })
   }
 
   /** Types the text, lines separated by Enter (the last one isn't sent). */
@@ -72,6 +131,24 @@ export function WindowDialog({
           {host.label} · fenêtre {window.windowId}
         </span>
         {screen.data?.remoteControl && <span className="ok-text">Remote Control connecté</span>}
+        {screen.data && !screen.data.colored && (
+          <span title="Le serveur de cette machine ne donne pas les couleurs : relance sa commande d'installation (Paramètres) pour le mettre à jour.">
+            couleurs devinées
+          </span>
+        )}
+        {away && (
+          <>
+            <span className="warn-text">Historique : l’écran est en pause</span>
+            {screen.data?.colored && history < MORE_HISTORY && (screen.data.history ?? 0) >= history && (
+              <button type="button" className="link" onClick={() => setHistory(MORE_HISTORY)}>
+                plus d’historique
+              </button>
+            )}
+            <button type="button" className="link" onClick={backToBottom}>
+              revenir en bas
+            </button>
+          </>
+        )}
         <span className="grow" />
         <button type="button" className="link" onClick={terminal}>
           Ouvrir en SSH
@@ -86,8 +163,12 @@ export function WindowDialog({
       )}
       <TerminalView
         text={screen.data?.text ?? '…'}
+        colored={screen.data?.colored}
         columns={screen.data?.width ?? 80}
         rows={screen.data?.height ?? 24}
+        history={screen.data?.history}
+        follow={follow}
+        onAway={setAway}
         onContextMenu={(event) =>
           menu.open(event, [
             menu.copySelection(),

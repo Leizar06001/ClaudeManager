@@ -151,6 +151,45 @@ const rcServers: Record<string, RcServer[]> = {
   ],
 }
 
+/** The same screen as tmux gives it with its colors (`capture-pane -e`), below some scrollback. */
+function coloredScreen(history: number) {
+  const screen = claudeScreen()
+  const E = '\x1b['
+  const rgb = (r: number, g: number, b: number) => `${E}38;2;${r};${g};${b}m`
+  const bg = (r: number, g: number, b: number) => `${E}48;2;${r};${g};${b}m`
+  const orange = rgb(215, 119, 87)
+  const gray = rgb(136, 136, 136)
+  const green = rgb(78, 186, 101)
+  const red = rgb(255, 107, 128)
+  const reset = `${E}0m`
+  const paint = (line: string): string => {
+    if (/^[╭│╰]/.test(line)) return `${orange}${line}${reset}`
+    if (/^─+$/.test(line)) return `${gray}${line}${reset}`
+    if (line.startsWith('> ')) return `${bg(55, 55, 55)}${gray}>${E}39m${line.slice(1)}${reset}`
+    if (/^⏺ \w+\(/.test(line)) {
+      const [, name, rest] = /^⏺ (\w+)(.*)$/.exec(line)!
+      return `${green}⏺${E}39m ${E}1m${name}${E}22m${rest}`
+    }
+    if (line.startsWith('⏺ ')) return `${E}97m⏺${E}39m${line.slice(1)}`
+    if (/^\s+⎿\s+Error/.test(line)) return `${red}${line}${reset}`
+    if (/^\s+\d+ -/.test(line)) return `${bg(94, 38, 46)}${line.padEnd(100)}${reset}`
+    if (/^\s+\d+ \+/.test(line)) return `${bg(34, 92, 43)}${line.padEnd(100)}${reset}`
+    if (/^\s+(⎿|…|test)/.test(line)) return `${E}2m${line}${E}22m`
+    if (line.startsWith('✻')) return `${orange}✻${E}39m${E}2m${line.slice(1)}${E}22m`
+    if (line.startsWith('  ⏵⏵')) return `${rgb(175, 135, 255)}${line.replace('Remote Control: connected', `${reset}${green}Remote Control: connected`)}${reset}`
+    return line
+  }
+  const older = Array.from({ length: Math.min(history, 60) }, (_, i) => `${E}2mLigne ${i + 1} de l’historique, au-dessus de l’écran${E}22m`)
+  return {
+    text: [...older, ...screen.text.split('\n').map(paint)].join('\n'),
+    width: screen.width,
+    height: screen.height,
+    history: older.length,
+    sessionId: null,
+    remoteControl: true,
+  }
+}
+
 /** A Claude Code screen bigger than the dialog: 160 × 48, prompt at the bottom. */
 function claudeScreen(): WindowScreen {
   const width = 160
@@ -160,12 +199,44 @@ function claudeScreen(): WindowScreen {
   lines.push('│' + '  Welcome back Alex!'.padEnd(width - 2) + '│')
   lines.push('╰' + '─'.repeat(width - 2) + '╯')
   lines.push('')
-  for (let i = 1; i <= 30; i++) {
-    lines.push(`● Ligne ${String(i).padStart(2, '0')} de l'historique — `.padEnd(60, '·') + ` fichier src/module_${i}.rs modifié`)
-  }
-  lines.push('')
-  lines.push('● TOUT EN BAS : voici la dernière réponse de Claude, juste au-dessus du prompt.')
-  lines.push('')
+  const history = [
+    '> corrige le test du parser qui échoue depuis hier',
+    '  et lance la suite complète',
+    '',
+    '⏺ Je regarde le test en échec.',
+    '',
+    '⏺ Read(src/parser.rs)',
+    '  ⎿  Read 182 lines',
+    '',
+    '⏺ Update(src/parser.rs)',
+    '  ⎿  Updated src/parser.rs with 2 additions and 1 removal',
+    '       40      fn parse_header(input: &str) -> Result<Header> {',
+    '       41 -        let line = input.lines().next().unwrap();',
+    '       41 +        let line = input.lines().next()',
+    '       42 +            .ok_or(Error::Empty)?;',
+    '       43          Header::from_line(line)',
+    '',
+    '⏺ Bash(cargo test --release)',
+    '  ⎿  running 48 tests',
+    '     test parser::header ... ok',
+    '     … +46 lines (ctrl+o to expand)',
+    '',
+    '⏺ Bash(cargo clippy)',
+    '  ⎿  Error: 1 warning emitted',
+    '',
+    '⏺ Le test passe : la ligne vide ne fait plus paniquer le parser. Clippy signale un avertissement',
+    '  sans rapport (une variable inutilisée dans src/cli.rs).',
+    '',
+    '✻ Cogitated for 1m 45s · done 18:03',
+    '',
+    '> merci, corrige aussi l’avertissement de clippy',
+    '',
+    '⏺ TOUT EN BAS : voici la dernière réponse de Claude, juste au-dessus du prompt.',
+    '',
+  ]
+  // Fill the 48 rows: older history on top.
+  for (let i = 1; lines.length + history.length + 4 < height; i++) lines.push(`⏺ Ancienne réponse ${i}`, '')
+  lines.push(...history)
   lines.push('─'.repeat(width))
   lines.push('> █')
   lines.push('─'.repeat(width))
@@ -175,12 +246,14 @@ function claudeScreen(): WindowScreen {
 
 const windowsGone = new Set(['@0'])
 
-const claudeSettings: Record<string, { model: string | null; efforts: Record<string, string> }> = {
-  default: { model: 'claude-opus-5-5', efforts: { 'claude-opus-5-5': 'xhigh' } },
-  work: { model: null, efforts: {} },
+const claudeSettings: Record<string, { model: string | null; efforts: Record<string, string>; activity?: boolean }> = {
+  default: { model: 'claude-opus-5-5', efforts: { 'claude-opus-5-5': 'xhigh' }, activity: true },
+  work: { model: null, efforts: {}, activity: false },
 }
 
-let settings = { theme: 'system', refreshSeconds: 5, autoUpdate: true, defaultSshKey: null, sshAcceptNewHostKeys: true, sessionClick: 'window', notify: true, favorites: [{ id: 'f1', name: 'Parser', hostId: 'h1', account: 'default', cwd: '/home/alex/projets/parser', trustFolder: true }], defaultModel: null, defaultEffort: null }
+let stateLooks = 0
+
+let settings = { theme: 'system', refreshSeconds: 5, autoUpdate: true, defaultSshKey: null, sshAcceptNewHostKeys: true, sessionClick: 'window', notify: true, favorites: [{ id: 'f1', name: 'Parser', hostId: 'h1', account: 'default', cwd: '/home/alex/projets/parser', trustFolder: true }], defaultModel: null, defaultEffort: null, activityHooks: true }
 
 function reply(cmd: string, args: Record<string, unknown>): unknown {
   const key = `${args.hostId}/${args.account}`
@@ -211,6 +284,23 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         { id: '9f9f9f9f-0000-4000-8000-000000000009', archive: '20261201-101500-archived', stamp: '20261201-101500', title: 'Vieux test', cwd: '/home/alex/tmp', sizeBytes: 81_000 },
       ]
     case 'dirs_list':
+      if (args.path === '~/.claude-manager/state') {
+        if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'not_found', message: "~/.claude-manager/state doesn't exist." }
+        // Refactor du parser works, then is done after a few looks.
+        stateLooks += 1
+        const t = Math.floor(Date.now() / 1000)
+        return {
+          path: '/home/alex/.claude-manager/state',
+          parent: null,
+          home: '/home/alex',
+          truncated: false,
+          entries: [
+            `1a2b3c4d-0000-4000-8000-000000000001.working.${t - 30}`,
+            `1a2b3c4d-0000-4000-8000-000000000002.${stateLooks > 2 ? 'idle' : 'working'}.${t - 5}`,
+            `1a2b3c4d-0000-4000-8000-000000000003.question.${t - 60}`,
+          ].map((name) => ({ name, path: `/home/alex/.claude-manager/state/${name}` })),
+        }
+      }
       return {
         path: (args.path as string) ?? '/home/alex',
         parent: args.path ? '/home/alex' : null,
@@ -218,6 +308,12 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         entries: ['projets', 'documents', 'scripts'].map((name) => ({ name, path: `/home/alex/${name}` })),
         truncated: false,
       }
+    case 'window_screen_colored':
+      // The first machine runs Claude Manager's server, the second upstream's.
+      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
+      if (windowsGone.has(args.windowId as string))
+        throw { kind: 'Remote', code: 'window_gone', message: 'That window has closed.' }
+      return coloredScreen(args.history as number)
     case 'window_screen':
     case 'window_keys':
       if (windowsGone.has(args.windowId as string))
@@ -262,6 +358,11 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         errors: [],
       }
     }
+    case 'claude_hooks_set': {
+      const names = (args.accounts as string[] | null) ?? Object.keys(claudeSettings)
+      for (const name of names) claudeSettings[name] = { ...claudeSettings[name], activity: args.enabled as boolean }
+      return Object.fromEntries(names.map((name) => [name, claudeSettings[name]]))
+    }
     case 'claude_settings_get':
       if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
       return claudeSettings
@@ -273,7 +374,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
           if (args.effort) efforts[id] = args.effort as string
           else delete efforts[id]
         }
-        claudeSettings[name] = { model: (args.model as string | null) ?? null, efforts }
+        claudeSettings[name] = { ...claudeSettings[name], model: (args.model as string | null) ?? null, efforts }
       }
       return Object.fromEntries(names.map((name) => [name, claudeSettings[name]]))
     }

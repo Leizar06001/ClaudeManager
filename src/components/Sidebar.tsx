@@ -8,6 +8,7 @@ import { useContextMenu } from './ContextMenu'
 import { MOD } from './CommandPalette'
 import { UpdateBanner } from './UpdateBanner'
 import { useRefreshInterval } from '../settings'
+import { useAttention } from '../activity'
 import { useFavorites } from '../favorites'
 
 export function Sidebar({
@@ -165,6 +166,7 @@ function HostEntry({
             <span className="swatch" style={{ background: color }} />
             <span className="grow">{account.name}</span>
             {!account.signedIn && <span className="warn-text small">!</span>}
+            <AttentionCount hostId={host.id} account={account.name} />
             {account.runningSessions > 0 && <span className="count">{account.runningSessions}</span>}
           </button>
         )
@@ -237,5 +239,16 @@ function Favorites({ hosts, onSelect }: { hosts: RemoteHost[]; onSelect: (select
       })}
       {error && <p className="error small pad-x">{error}</p>}
     </>
+  )
+}
+
+/** How many sessions of the account wait for the user (done, or asking). */
+function AttentionCount({ hostId, account }: { hostId: string; account: string }) {
+  const n = useAttention(hostId, account)
+  if (n === 0) return null
+  return (
+    <span className="count attention" title={`${n} session(s) t’attendent : Claude a fini ou pose une question`}>
+      {n}
+    </span>
   )
 }

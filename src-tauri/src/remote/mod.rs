@@ -20,6 +20,7 @@ use conductor_core::api::{
     StartRcServerResult, StopResult, WindowKey,
     WindowKeysRequest, WindowScreen,
 };
+use conductor_core::cm;
 use conductor_core::pairing::{self, display_fingerprint};
 use serde::Serialize;
 
@@ -746,6 +747,26 @@ pub async fn window_screen(
         window_segment(window_id)?
     );
     get(list, secrets, host_id, &path, &[]).await
+}
+
+/// A window the host opened, with its colors and `history` lines of
+/// scrollback. Only on Claude Manager's server (`-cm.2` and later): an older
+/// one answers `not_found`.
+pub async fn window_screen_colored(
+    list: &HostList,
+    secrets: &dyn SecretStore,
+    host_id: &str,
+    account: &str,
+    window_id: &str,
+    history: u32,
+) -> AppResult<cm::Screen> {
+    let path = format!(
+        "/v1/cm/accounts/{}/windows/{}/screen",
+        account_segment(account)?,
+        window_segment(window_id)?
+    );
+    let history = history.min(cm::MAX_HISTORY).to_string();
+    get(list, secrets, host_id, &path, &[("history", history.as_str())]).await
 }
 
 /// Type into a window the host opened; answers with what it shows after.

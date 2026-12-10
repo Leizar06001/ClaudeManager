@@ -465,6 +465,66 @@ td.actions {
   margin: 0;
   white-space: pre;
   width: max-content;
+  min-width: 100%;
+}
+/* Couleurs devinées d'après le texte (le serveur n'en donne pas). */
+.terminal .tl {
+  display: block;
+}
+.tl-user {
+  background: #262b33;
+  color: #f9fafb;
+}
+.tl-prompt {
+  background: #2b211d;
+  color: #ffffff;
+}
+.tl-frame,
+.tt-frame {
+  color: #6b5e57;
+}
+.tl-hint {
+  color: #7c8491;
+}
+.tl-result {
+  color: #9aa3af;
+}
+.tl-add {
+  background: #12301f;
+  color: #a7f3c0;
+}
+.tl-del {
+  background: #3a1719;
+  color: #fecaca;
+}
+.tl-error {
+  color: #fca5a5;
+}
+.tl-status {
+  color: #e8b49a;
+}
+.tl-ask {
+  color: #fcd34d;
+  font-weight: 700;
+}
+.tl-option {
+  color: #d1d5db;
+}
+.tl-selected {
+  color: #fcd34d;
+}
+.tt-mark,
+.tt-glyph,
+.tt-bullet {
+  color: #e07a55;
+  font-weight: 700;
+}
+.tl-tool .tt-bullet {
+  color: #5eead4;
+}
+.tt-toolName {
+  color: #5eead4;
+  font-weight: 700;
 }
 .modal.terminal-modal {
   width: 96vw;
@@ -1029,4 +1089,43 @@ kbd {
 }
 .model-line .inline-form select {
   font-size: 0.85rem;
+}
+
+/* Ce que fait Claude (hooks) */
+.badge.done {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: transparent;
+}
+.pulse {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 0.2rem;
+  vertical-align: 1px;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse {
+    animation: none;
+  }
+}
+.table tr.attention-done td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.table tr.attention-ask td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+.count.attention {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  margin-right: 0.25rem;
 }

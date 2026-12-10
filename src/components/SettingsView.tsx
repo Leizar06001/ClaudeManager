@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { api, errorMessage, type RemoteHost, type Settings } from '../api'
 import { useSettings } from '../settings'
 import { EFFORTS, effortLabel, effortModels, MODELS, modelLabel } from '../claudeModels'
+import { notify } from '../watcher'
 import { MOD } from './CommandPalette'
 import { INSTALL_COMMAND } from './PairDialog'
 import { ErrorText, useAction } from './ui'
@@ -36,6 +37,48 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
   const set = (change: Partial<Settings>) => void update(change)
   const [applying, setApplying] = useState(false)
   const [applied, setApplied] = useState<{ text: string; errors: string[] } | null>(null)
+
+  const [hooksBusy, setHooksBusy] = useState(false)
+  const [hooksResult, setHooksResult] = useState<{ text: string; errors: boolean } | null>(null)
+  const [tested, setTested] = useState<string | null>(null)
+
+  async function testNotification() {
+    const sent = await notify('Claude Manager', 'Les notifications fonctionnent.')
+    setTested(
+      sent
+        ? 'Notification envoyée. Rien ne s’affiche ? Regarde les réglages de notifications du système (mode Ne pas déranger, Claude Manager autorisé).'
+        : 'Le système refuse les notifications de Claude Manager : autorise-les dans ses réglages de notifications.',
+    )
+  }
+
+  async function hooksAll(enabled: boolean) {
+    if (!enabled && !window.confirm('Retirer le suivi de tous les comptes ? L’app ne saura plus quand Claude a fini ou pose une question.'))
+      return
+    setHooksBusy(true)
+    setHooksResult(null)
+    const results = await Promise.allSettled(hosts.map((host) => api.claudeHooksSet({ hostId: host.id, accounts: null, enabled })))
+    let done = 0
+    const errors: string[] = []
+    results.forEach((result, index) => {
+      const label = hosts[index].label
+      if (result.status === 'rejected') return errors.push(`${label} : ${errorMessage(result.reason)}`)
+      for (const [account, value] of Object.entries(result.value)) {
+        if ('error' in value) errors.push(`${label} · ${account} : ${value.error}`)
+        else done += 1
+      }
+    })
+    await queryClient.invalidateQueries({ queryKey: ['claudeSettings'] })
+    setHooksResult({
+      text: [
+        enabled
+          ? `Suivi installé sur ${done} compte(s). Pour les sessions déjà ouvertes : redémarre-les (« Tout redémarrer » ou ⟳).`
+          : `Suivi retiré de ${done} compte(s).`,
+        ...errors,
+      ].join(' '),
+      errors: errors.length > 0,
+    })
+    setHooksBusy(false)
+  }
 
   async function applyAll() {
     const what = `${modelLabel(settings.defaultModel)}, effort ${effortLabel(settings.defaultEffort)}`
@@ -155,13 +198,41 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
       </section>
 
       <section className="card">
-        <h3>Notifications</h3>
+        <h3>Suivi de Claude et notifications</h3>
+        <Row
+          label="Suivi de l’activité de Claude"
+          help="Sans lui, l’app ne sait pas quand Claude a fini ou pose une question : le serveur ne le dit pas. Un petit hook, installé par SSH dans chaque compte, le lui dit. Tes autres hooks sont conservés. Les sessions déjà ouvertes en profitent à leur prochain redémarrage."
+        >
+          <span className="inline-form">
+            <button type="button" className="primary" onClick={() => hooksAll(true)} disabled={hooksBusy || hosts.length === 0}>
+              {hooksBusy ? 'Installation…' : 'Installer sur tous les comptes'}
+            </button>
+            <button type="button" onClick={() => hooksAll(false)} disabled={hooksBusy || hosts.length === 0}>
+              Retirer
+            </button>
+          </span>
+        </Row>
+        {hooksResult && <p className={hooksResult.errors ? 'callout warn' : 'small muted'}>{hooksResult.text}</p>}
+        <Row label="Sur les nouveaux comptes" help="L’installer dans les comptes créés depuis l’app.">
+          <input
+            type="checkbox"
+            className="toggle"
+            checked={settings.activityHooks}
+            onChange={(e) => set({ activityHooks: e.target.checked })}
+          />
+        </Row>
         <Row
           label="Notifications système"
-          help="Quand une session attend une réponse, s’arrête ou perd Remote Control, sur toutes les machines, si l’app n’est pas au premier plan."
+          help="Quand Claude a fini ou attend ta réponse, quand une session s’arrête ou perd Remote Control, sur toutes les machines. Pas pour la fenêtre que tu as sous les yeux."
         >
-          <input type="checkbox" className="toggle" checked={settings.notify} onChange={(e) => set({ notify: e.target.checked })} />
+          <span className="inline-form">
+            <button type="button" onClick={testNotification}>
+              Tester
+            </button>
+            <input type="checkbox" className="toggle" checked={settings.notify} onChange={(e) => set({ notify: e.target.checked })} />
+          </span>
         </Row>
+        {tested && <p className="small muted">{tested}</p>}
       </section>
 
       <section className="card">

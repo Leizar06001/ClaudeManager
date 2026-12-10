@@ -3,9 +3,10 @@
 Une app de bureau (Tauri 2 + React ; Windows aujourd'hui, Linux et macOS ensuite) pour piloter,
 depuis un seul endroit, les comptes et les sessions Claude Code de plusieurs machines Linux.
 
-Côté Linux, on utilise tel quel le serveur de
+Côté Linux, l'app installe le serveur de
 [remote-control-cli-servers](https://github.com/marcusadolfsson/remote-control-cli-servers)
-(`remote-control-conductor-server` v0.11.x). Cette app en est un client, comme l'app Mac
+(`remote-control-conductor-server`), dans [son fork](https://github.com/Leizar06001/remote-control-cli-servers),
+qui suit l'original et y ajoute ce dont l'app a besoin (versions `-cm.N`). Cette app en est un client, comme l'app Mac
 [remote-control-conductor](https://github.com/marcusadolfsson/remote-control-conductor), dont
 elle reprend la partie « machines distantes ».
 
@@ -21,14 +22,18 @@ elle reprend la partie « machines distantes ».
   arrêter, redémarrer (et « tout redémarrer » après une mise à jour de Claude Code), renommer,
   archiver ; ouvrir sur claude.ai ou dans l'app Claude. Un clic sur une session ouvre sa fenêtre
   (ou SSH, au choix).
-- **Fenêtre tmux** : voir l'écran d'une session et taper dedans, ou l'ouvrir en SSH dans un terminal.
+- **Fenêtre tmux** : voir l'écran d'une session et taper dedans (tes messages, la zone de saisie, les outils,
+  les diffs et les questions en couleur), ou l'ouvrir en SSH dans un terminal.
 - **Serveurs Remote Control** : démarrer dans un dossier, arrêter, ouvrir leur page claude.ai.
 - **Archives** : restaurer, supprimer.
 - **Vue Remote Control** : toutes les sessions connectées, sur toutes les machines, par compte.
 - **Usage** : limites du forfait de chaque compte (session de 5 h, semaine ; % utilisé et
   réinitialisation, comme `/usage`), et tokens consommés par jour, compte et session.
 - **Favoris** : un dossier où démarrer une session en un clic.
-- **Notifications** quand une session attend une réponse, s'arrête ou perd Remote Control.
+- **Suivi de Claude** : « Claude travaille », « a fini », « attend ta réponse » sur chaque session, le nombre de
+  sessions qui t'attendent dans la barre latérale. Un petit hook installé par l'app dans chaque compte
+  (Paramètres → Suivi de Claude) le dit à l'app ; tes autres hooks sont conservés.
+- **Notifications** quand Claude a fini ou attend ta réponse, quand une session s'arrête ou perd Remote Control.
 - **Palette** <kbd>Ctrl</kbd>+<kbd>K</kbd> (<kbd>⌘</kbd>+<kbd>K</kbd> sur Mac) et raccourcis clavier.
 - **SSH** : utilisateur et clé par machine, création d'une clé et installation sur la machine (le
   mot de passe n'est demandé qu'une fois).

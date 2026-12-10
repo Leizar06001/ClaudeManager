@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: Settings = {
   favorites: [],
   defaultModel: null,
   defaultEffort: null,
+  activityHooks: true,
 }
 
 /** The app's settings (defaults until loaded), and a way to change some of them. */

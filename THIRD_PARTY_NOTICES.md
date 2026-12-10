@@ -3,7 +3,8 @@
 Certaines parties de Claude Manager sont reprises ou adaptées de
 [remote-control-conductor](https://github.com/marcusadolfsson/remote-control-conductor)
 (`src-tauri/src/error.rs`, `src-tauri/src/remote/*`), et l'app dépend de `conductor-core`
-de [remote-control-cli-servers](https://github.com/marcusadolfsson/remote-control-cli-servers),
+de [remote-control-cli-servers](https://github.com/marcusadolfsson/remote-control-cli-servers)
+(par [son fork](https://github.com/Leizar06001/remote-control-cli-servers), qui garde cette licence),
 sous la licence suivante :
 
 ```

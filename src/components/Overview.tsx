@@ -1,12 +1,14 @@
 import { useQueries } from '@tanstack/react-query'
 import { AppWindow, Eye, Globe, SquareTerminal } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api, type RemoteAccount, type RemoteHost, type RemoteSession, type TmuxWindow, tmuxAttach } from '../api'
+import { markSeen, shownActivity, useActivityVersion } from '../activity'
 import { useRefreshInterval, useSettings } from '../settings'
 import { useContextMenu } from './ContextMenu'
 import { IconButton } from './IconButton'
 import { clickAction, isRowClick, sessionTitle } from './SessionsPanel'
+import { ActivityBadge } from './ActivityBadge'
 import { Badge, ErrorText, shortPath, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
 
@@ -57,6 +59,7 @@ export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () =>
     })),
   })
 
+  useActivityVersion()
   const rows: Row[] = pairs.flatMap(({ host, account, serverTmux }, index) =>
     (sessionQueries[index]?.data ?? [])
       .filter((session) => session.remoteControl || session.remoteControlConnecting)
@@ -68,6 +71,7 @@ export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () =>
     groups.set(key, [...(groups.get(key) ?? []), row])
   }
   const offline = hosts.filter((_, index) => accountQueries[index]?.isError)
+  useSeenOnLeaveAll(rows.map(({ host, session }) => [host.id, session.id] as const))
 
   if (hosts.length === 0) {
     return (
@@ -102,15 +106,19 @@ export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () =>
               {group.map(({ host, account, session, serverTmux }) => {
                 const title = sessionTitle(session)
                 const own = session.window && serverTmux !== undefined && session.window.session === serverTmux
-                const showWindow = () =>
-                  session.window && setShown({ host, account: account.name, window: session.window, title })
-                const ssh = () =>
-                  session.window && action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(session.window!)))
+                const showWindow = () => {
+                  markSeen(host.id, session.id)
+                  return session.window && setShown({ host, account: account.name, window: session.window, title })
+                }
+                const ssh = () => {
+                  markSeen(host.id, session.id)
+                  return session.window && action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(session.window!)))
+                }
                 const click = clickAction(session, serverTmux, settings.sessionClick)
                 return (
                   <tr
                     key={`${host.id}/${session.id}`}
-                    className={click ? 'clickable' : undefined}
+                    className={[click ? 'clickable' : '', attentionClass(host.id, session.id)].join(' ').trim() || undefined}
                     title={click === 'window' ? 'Clic : afficher la fenêtre' : click === 'ssh' ? 'Clic : ouvrir en SSH' : undefined}
                     onClick={(event) => {
                       if (!isRowClick(event)) return
@@ -135,6 +143,7 @@ export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () =>
                       <div className="title-line">
                         <span className="swatch" style={{ background: host.profiles[account.name]?.color ?? '#94a3b8' }} />
                         <strong>{title}</strong>
+                        <ActivityBadge hostId={host.id} sessionId={session.id} waiting={session.waiting} />
                         {session.remoteControlConnecting && <Badge>connexion…</Badge>}
                         {session.updatePending && <Badge tone="warn">màj à redémarrer</Badge>}
                       </div>
@@ -170,4 +179,22 @@ export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () =>
       )}
     </div>
   )
+}
+
+function attentionClass(hostId: string, sessionId: string): string {
+  const shown = shownActivity(hostId, sessionId)
+  return shown === 'question' ? 'attention-ask' : shown === 'done' ? 'attention-done' : ''
+}
+
+/** As useSeenOnLeave, for sessions of several hosts. */
+function useSeenOnLeaveAll(sessions: (readonly [string, string])[]) {
+  const current = useRef(sessions)
+  current.current = sessions
+  useEffect(() => {
+    const since = Date.now()
+    return () => {
+      if (Date.now() - since < 2_000 || !document.hasFocus()) return
+      for (const [hostId, sessionId] of current.current) markSeen(hostId, sessionId)
+    }
+  }, [])
 }

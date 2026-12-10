@@ -80,6 +80,14 @@ try {
   await page.locator('.model-line').getByRole('button', { name: 'Enregistrer' }).click()
   await page.getByText('Fable 5.2 · contexte 1M · effort maximum').waitFor()
 
+  // Claude's activity, from the hooks: "Refactor du parser" is done after a few looks.
+  await page.getByText('Suivi de Claude :').waitFor()
+  await page.locator('tr', { hasText: 'Plan.md listing' }).getByText('Claude travaille').waitFor()
+  await page.locator('tr', { hasText: 'Refactor du parser' }).locator('.badge.done').waitFor({ timeout: 30_000 })
+  await page.locator('.nav-item.sub .count.attention').first().waitFor()
+  if (!(await page.title()).startsWith('(')) failures.push('no count in the window title when a session waits')
+  await shot('04d-activity')
+
   await page.locator('tr', { hasText: 'Refactor du parser' }).getByRole('button', { name: /^Redémarrer/ }).hover()
   await page.locator('.tooltip').waitFor()
   await shot('04b-tooltip')
@@ -93,6 +101,24 @@ try {
   await page.locator('.terminal pre').waitFor()
   await page.waitForTimeout(400)
   await shot('06-window')
+  // The server's own colors (Claude Manager's server), not guessed ones.
+  const colored = await page.locator('.terminal').evaluate((box) => ({
+    styled: box.querySelectorAll('.tl span[style]').length,
+    guessed: box.querySelectorAll('.tl-user, .tl-prompt, .tl-tool').length,
+    escapes: box.textContent.includes('\x1b'),
+    history: box.textContent.includes('Ligne 1 de l’historique'),
+  }))
+  console.log('terminal colors:', colored)
+  if (colored.styled === 0 || colored.guessed > 0 || colored.escapes || !colored.history)
+    failures.push('terminal not in its own colors: ' + JSON.stringify(colored))
+  // Scrolling up pauses the screen; back down follows it again.
+  await page.locator('.terminal').evaluate((box) => {
+    box.scrollTop = 0
+  })
+  await page.getByText('Historique : l’écran est en pause').waitFor()
+  await shot('06b-window-history')
+  await page.getByRole('button', { name: 'revenir en bas' }).click()
+  await page.getByText('Historique : l’écran est en pause').waitFor({ state: 'detached' })
   const fit = await page.locator('.terminal').evaluate((box) => ({
     fitsWidth: box.scrollWidth <= box.clientWidth + 1,
     atBottom: Math.abs(box.scrollHeight - box.clientHeight - box.scrollTop) <= 2,

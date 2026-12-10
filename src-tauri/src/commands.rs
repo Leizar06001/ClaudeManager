@@ -258,6 +258,16 @@ pub async fn window_screen(host_id: String, account: String, window_id: String) 
 }
 
 #[tauri::command]
+pub async fn window_screen_colored(
+    host_id: String,
+    account: String,
+    window_id: String,
+    history: u32,
+) -> AppResult<conductor_core::cm::Screen> {
+    remote::window_screen_colored(&list()?, secrets::store(), &host_id, &account, &window_id, history).await
+}
+
+#[tauri::command]
 pub async fn window_keys(
     host_id: String,
     account: String,
@@ -426,6 +436,23 @@ pub async fn claude_settings_set(
         }
     }
     let command = claude_config::set_command(model.as_deref(), effort.as_deref(), &effort_models, &dirs)?;
+    Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
+}
+
+/// Adds (or removes) the hooks that tell the app when Claude works, is done
+/// or asks something, in `accounts` (every account of the host when `None`).
+#[tauri::command]
+pub async fn claude_hooks_set(
+    host_id: String,
+    accounts: Option<Vec<String>>,
+    enabled: bool,
+) -> AppResult<serde_json::Value> {
+    let list = list()?;
+    let mut dirs = account_dirs(&list, &host_id).await?;
+    if let Some(names) = &accounts {
+        dirs.retain(|(name, _)| names.contains(name));
+    }
+    let command = claude_config::hooks_command(enabled, &dirs)?;
     Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
 }
 

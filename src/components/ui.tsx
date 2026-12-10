@@ -87,6 +87,6 @@ export function shortPath(path: string | null | undefined, home: string | undefi
   return path
 }
 
-export function Badge({ tone, children }: { tone?: 'ok' | 'warn' | 'muted' | 'info'; children: ReactNode }) {
+export function Badge({ tone, children }: { tone?: 'ok' | 'warn' | 'muted' | 'info' | 'done'; children: ReactNode }) {
   return <span className={`badge ${tone ?? 'muted'}`}>{children}</span>
 }

@@ -1,4 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+
+import { css, parseAnsi } from '../ansi'
+import { paint } from '../terminalColors'
 
 const FONT = "Consolas, 'Cascadia Mono', monospace"
 const LINE_HEIGHT = 1.25
@@ -15,23 +18,40 @@ function charRatio(): number {
 
 /**
  * A tmux screen, whole: the font shrinks until every column and row fits
- * the space given, and when it can't (very small window) it scrolls and
- * stays at the bottom, where Claude's prompt is.
+ * the space given, and when it can't (very small window) it scrolls. With
+ * its colors when the server gives them (`colored`: SGR escapes in the
+ * text), else with colors guessed from the text. Scrollback above the
+ * screen scrolls; the view follows the bottom unless the user scrolled up,
+ * which `onAway` says.
  */
 export function TerminalView({
   text,
+  colored = false,
   columns,
   rows,
+  history = 0,
+  follow = 0,
+  onAway,
   onContextMenu,
 }: {
   text: string
+  colored?: boolean
   columns: number
   rows: number
+  /** Lines of scrollback at the top of `text`, above the screen. */
+  history?: number
+  /** Changing it goes back to the bottom. */
+  follow?: number
+  onAway?: (away: boolean) => void
   onContextMenu?: (event: React.MouseEvent) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [fontSize, setFontSize] = useState(12)
   const [ratio] = useState(charRatio)
+  // How far the view is from the bottom: kept when the text changes, so
+  // reading the scrollback isn't moved by new lines. 0 follows the bottom.
+  const fromBottom = useRef(0)
+  const away = useRef(false)
 
   // Fit the font to the box, and again whenever the box changes size.
   useLayoutEffect(() => {
@@ -51,20 +71,79 @@ export function TerminalView({
     return () => observer.disconnect()
   }, [columns, rows, ratio])
 
-  // Always show the bottom of the screen.
+  // Back to the bottom when asked.
+  useLayoutEffect(() => {
+    fromBottom.current = 0
+  }, [follow])
+
+  // Where the view was, from the bottom, after every change.
   useLayoutEffect(() => {
     const element = box.current
-    if (element) element.scrollTop = element.scrollHeight
-  }, [text, fontSize])
+    if (!element) return
+    element.scrollTop = element.scrollHeight - element.clientHeight - fromBottom.current
+  }, [text, fontSize, follow])
 
-  // tmux trims trailing blanks: pad to the pane's height so the prompt sits
-  // where it does in a real terminal.
-  const lines = text.replace(/\n$/, '').split('\n')
-  while (lines.length < rows) lines.push('')
+  function scrolled() {
+    const element = box.current
+    if (!element) return
+    fromBottom.current = Math.max(0, element.scrollHeight - element.clientHeight - element.scrollTop)
+    const now = fromBottom.current > 4
+    if (now !== away.current) {
+      away.current = now
+      onAway?.(now)
+    }
+  }
+
+  const lines = useMemo(
+    () =>
+      colored
+        ? parseAnsi(text).map((spans, index) => (
+            <span key={index} className="tl">
+              {spans.length === 0
+                ? ' '
+                : spans.map((span, at) => {
+                    const style = css(span.style)
+                    return style ? (
+                      <span key={at} style={style}>
+                        {span.text}
+                      </span>
+                    ) : (
+                      span.text
+                    )
+                  })}
+            </span>
+          ))
+        : paint(text.replace(/\n$/, '').split('\n')).map((line, index) => (
+            <span key={index} className={`tl tl-${line.kind}`}>
+              {line.parts.length === 0
+                ? ' '
+                : line.parts.map((part, at) =>
+                    part.tone ? (
+                      <span key={at} className={`tt-${part.tone}`}>
+                        {part.text}
+                      </span>
+                    ) : (
+                      part.text
+                    ),
+                  )}
+            </span>
+          )),
+    [text, colored],
+  )
+  // tmux trims trailing blank lines: pad to the pane's height so the prompt
+  // sits where it does in a real terminal.
+  const padding = Math.max(0, history + rows - lines.length)
 
   return (
-    <div className="terminal" ref={box} onContextMenu={onContextMenu}>
-      <pre style={{ fontSize, lineHeight: LINE_HEIGHT, fontFamily: FONT }}>{lines.join('\n')}</pre>
+    <div className="terminal" ref={box} onScroll={scrolled} onContextMenu={onContextMenu}>
+      <pre style={{ fontSize, lineHeight: LINE_HEIGHT, fontFamily: FONT }}>
+        {lines}
+        {Array.from({ length: padding }, (_, index) => (
+          <span key={`pad${index}`} className="tl">
+            {' '}
+          </span>
+        ))}
+      </pre>
     </div>
   )
 }

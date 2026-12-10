@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { AppWindow, Archive, CircleStop, Eye, Globe, Pencil, Play, RotateCw, SquareTerminal } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api, errorMessage, type LaunchResult, type RemoteHost, type RemoteSession, tmuxAttach } from '../api'
 import type { OpenWindow } from './AccountView'
+import { markSeen } from '../activity'
+import { ActivityBadge, useRowAttention } from './ActivityBadge'
 import { useContextMenu } from './ContextMenu'
 import { IconButton } from './IconButton'
 import { FolderDialog } from './FolderDialog'
@@ -67,6 +69,7 @@ export function SessionsPanel({
 
   const list = sessions.data ?? []
   const running = list.filter((session) => session.running)
+  useSeenOnLeave(host.id, running.map((session) => session.id))
   const stopped = list.filter((session) => !session.running)
   const toUpdate = running.filter((session) => session.updatePending && !session.served)
 
@@ -177,10 +180,25 @@ function SessionRow({
   const favorites = useFavorites()
   const onClick = clickAction(session, serverTmux, useSettings().settings.sessionClick)
 
-  const openWeb = () => bridge && api.openInClaude(bridge, false)
-  const openApp = () => bridge && api.openInClaude(bridge, true)
-  const showWindow = () => session.window && onOpenWindow({ window: session.window, title })
-  const ssh = () => session.window && action.run('ssh', () => api.openTerminal(ids.hostId, tmuxAttach(session.window!)))
+  const attention = useRowAttention(ids.hostId, session.id)
+  // Opening a session is looking at it: its "a fini" goes.
+  const seen = () => markSeen(ids.hostId, session.id)
+  const openWeb = () => {
+    seen()
+    return bridge && api.openInClaude(bridge, false)
+  }
+  const openApp = () => {
+    seen()
+    return bridge && api.openInClaude(bridge, true)
+  }
+  const showWindow = () => {
+    seen()
+    return session.window && onOpenWindow({ window: session.window, title })
+  }
+  const ssh = () => {
+    seen()
+    return session.window && action.run('ssh', () => api.openTerminal(ids.hostId, tmuxAttach(session.window!)))
+  }
   const restart = async () =>
     afterLaunch(await action.run('restart', () => api.sessionRestart({ ...s, trustFolder: false })), title)
   const resume = async () =>
@@ -229,7 +247,7 @@ function SessionRow({
   return (
     <tr
       onContextMenu={onContextMenu}
-      className={onClick ? 'clickable' : undefined}
+      className={[onClick ? 'clickable' : '', attention ?? ''].join(' ').trim() || undefined}
       title={onClick === 'window' ? 'Clic : afficher la fenêtre' : onClick === 'ssh' ? 'Clic : ouvrir en SSH' : undefined}
       onClick={(event) => {
         if (!isRowClick(event)) return
@@ -241,6 +259,7 @@ function SessionRow({
         <div className="title-line">
           <strong>{title}</strong>
           {session.running && <Badge tone="ok">en cours</Badge>}
+          {session.running && <ActivityBadge hostId={ids.hostId} sessionId={session.id} waiting={session.waiting} />}
           {session.remoteControl && <Badge tone="info">Remote Control</Badge>}
           {session.remoteControlConnecting && <Badge>connexion…</Badge>}
           {session.waiting && <Badge tone="warn">attend une réponse</Badge>}
@@ -293,4 +312,19 @@ function SessionRow({
       </td>
     </tr>
   )
+}
+
+/**
+ * Sessions shown for a while (2 s, the app in front) count as looked at when
+ * the list goes away: their "a fini" is read.
+ */
+export function useSeenOnLeave(hostId: string, sessionIds: string[]) {
+  const ids = useRef(sessionIds)
+  ids.current = sessionIds
+  useEffect(() => {
+    const since = Date.now()
+    return () => {
+      if (Date.now() - since >= 2_000 && document.hasFocus()) markSeen(hostId, ids.current)
+    }
+  }, [hostId])
 }

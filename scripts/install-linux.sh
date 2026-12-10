@@ -5,14 +5,15 @@
 # 1. tmux (3.0+) et curl
 # 2. Claude Code
 # 3. Tailscale, et la connexion de la machine à ton Tailnet
-# 4. remote-control-conductor-server (version vérifiée par SHA-256)
+# 4. remote-control-conductor-server, la version de Claude Manager (vérifiée par SHA-256) ;
+#    relancer le script met à jour un serveur plus ancien, sans couper les sessions
 # 5. son service systemd, qui tourne même déconnecté (lingering)
 # 6. un code d'appairage à coller dans Claude Manager
 #
 # Relancer le script ne refait que ce qui manque, et donne un nouveau code.
 #
 # Variables facultatives :
-#   CM_SERVER_VERSION=v0.11.0   version du serveur (celle que l'app connaît)
+#   CM_SERVER_VERSION=v0.11.0-cm.2   version du serveur (celle que l'app connaît)
 #   CM_NO_TAILSCALE=1           ne pas installer ni connecter Tailscale
 
 # Tout est dans main, appelé à la dernière ligne : un téléchargement coupé en
@@ -20,8 +21,10 @@
 main() {
   set -euo pipefail
 
-  local server_version="${CM_SERVER_VERSION:-v0.11.0}"
-  local server_repo="https://github.com/marcusadolfsson/remote-control-cli-servers"
+  local server_version="${CM_SERVER_VERSION:-v0.11.0-cm.2}"
+  # Le fork de Claude Manager (github.com/marcusadolfsson/remote-control-cli-servers
+  # et ce que l'app y ajoute).
+  local server_repo="https://github.com/Leizar06001/remote-control-cli-servers"
   local server_name="remote-control-conductor-server"
   local bin_dir="$HOME/.local/bin"
 

@@ -28,7 +28,8 @@ hostname = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 # Les types de l'API, l'appairage et l'épinglage du certificat, à la version
 # que tournent les serveurs Linux (remote-control-conductor-server).
-conductor-core = { git = "https://github.com/marcusadolfsson/remote-control-cli-servers", tag = "v0.11.0", features = ["tls"] }
+# Le fork de Claude Manager (voir scripts/install-linux.sh), qui suit l'original.
+conductor-core = { git = "https://github.com/Leizar06001/remote-control-cli-servers", tag = "v0.11.0-cm.2", features = ["tls"] }
 # Le token de chaque machine : Gestionnaire d'identifiants sous Windows.
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
 
