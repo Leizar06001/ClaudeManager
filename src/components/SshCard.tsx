@@ -477,7 +477,7 @@ function Tunnel({ host }: { host: RemoteHost }) {
     <>
       <Badge tone="ok">par un tunnel SSH</Badge>{' '}
       <span className="small muted">
-        vers le port {host.tunnelPort} de la machine, qui n’écoute qu’elle-même
+        vers le port {host.tunnelPort} de la machine
         {open.data ? ` · ouvert ici sur 127.0.0.1:${open.data}` : ' · s’ouvre au besoin'}
       </span>{' '}
       <button type="button" className="link" onClick={() => change(null)} disabled={action.busy !== null}>

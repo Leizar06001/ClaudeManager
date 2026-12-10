@@ -6,6 +6,8 @@ import type { Selection } from '../App'
 import { HealthCard } from './HealthCard'
 import { describeClaudeSettings, useClaudeSettings } from './ModelPicker'
 import { SecurityCard } from './SecurityCard'
+import { ServerUpdate } from './ServerUpdate'
+import { isOlder } from '../serverVersion'
 import { SshCard } from './SshCard'
 import { Badge, ErrorText, useAction } from './ui'
 import { effortModels } from '../claudeModels'
@@ -106,6 +108,11 @@ export function HostView({
             <dt>Serveur</dt>
             <dd>
               remote-control-conductor-server {data.serverVersion} (API v{data.apiVersion})
+              {isOlder(data.serverVersion) && (
+                <div className="ssh-install">
+                  <ServerUpdate host={host} />
+                </div>
+              )}
             </dd>
             <dt>Claude Code</dt>
             <dd>{data.claude ? (data.claude.version ?? data.claude.path) : <Badge tone="warn">non trouvé</Badge>}</dd>

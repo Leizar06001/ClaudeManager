@@ -281,7 +281,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return {
         hostname: 'atelier',
         home: '/home/alex',
-        serverVersion: '0.11.0',
+        serverVersion: '0.11.0-cm.3',
         apiVersion: 1,
         tmux: { version: '3.4', session: 'ai' },
         claude: { path: '/home/alex/.local/bin/claude', version: '2.1.320' },
@@ -391,6 +391,8 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       host.tunnelPort = (args.port as number | null) ?? null
       return host
     }
+    case 'server_update':
+      return new Promise((resolve) => setTimeout(() => resolve('0.11.0-cm.3'), 800))
     case 'tailnet_peers':
       return [
         { name: 'atelier', dnsName: 'atelier.tail1234.ts.net', addresses: ['100.101.102.103'], os: 'linux', online: true, tags: [], server: true },

@@ -45,6 +45,47 @@ pub async fn host_pair(
     remote::pair(&list()?, secrets::store(), &code, label, over_ssh).await
 }
 
+/// Puts the server version the app knows on the host, over ssh as the
+/// server's user, restarts its service (its sessions keep running), and
+/// waits for it to answer again. Its new version.
+#[tauri::command]
+pub async fn server_update(host_id: String) -> AppResult<String> {
+    let list = list()?;
+    let command = format!("sh -s -- {}", remote::SERVER_VERSION);
+    let said = run_remote(&list, &host_id, command, include_bytes!("server_update.sh")).await?;
+    let said = String::from_utf8_lossy(&said);
+    let last = said.trim().lines().last().unwrap_or_default();
+    let (what, detail) = last.split_once(' ').unwrap_or((last, ""));
+    let problem = match what {
+        "cm:done" => None,
+        "cm:no-server" => Some("le serveur n'est pas installé pour cet utilisateur SSH : indique celui qui le fait tourner (Accès SSH)".to_owned()),
+        "cm:os" | "cm:arch" => Some(format!("pas de serveur publié pour {detail}")),
+        "cm:download" => Some(format!("téléchargement impossible ({detail})")),
+        "cm:sha" => Some("le binaire téléchargé ne correspond pas à son SHA-256".to_owned()),
+        "cm:broken" => Some("le binaire téléchargé ne démarre pas".to_owned()),
+        "cm:write" => Some(format!("impossible d'écrire {detail}")),
+        "cm:service" => Some(format!("le service ne redémarre pas : {detail}")),
+        _ => Some(format!("réponse inattendue : {last}")),
+    };
+    if let Some(problem) = problem {
+        return Err(AppError::Remote {
+            code: "update".into(),
+            message: format!("Mise à jour du serveur impossible : {problem}."),
+        });
+    }
+    // The service restarts: wait for it.
+    for _ in 0..15 {
+        if remote::info(&list, secrets::store(), &host_id).await.is_ok() {
+            return Ok(detail.to_owned());
+        }
+        let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(std::time::Duration::from_secs(1))).await;
+    }
+    Err(AppError::Remote {
+        code: "update".into(),
+        message: format!("Serveur mis à jour ({detail}), mais il ne répond pas encore : réessaie dans un moment."),
+    })
+}
+
 /// The tailnet's devices, as this computer's Tailscale sees them, and which
 /// run a Claude Manager server.
 #[tauri::command]

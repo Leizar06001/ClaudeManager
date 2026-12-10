@@ -369,6 +369,8 @@ export const api = {
   hostSetTunnel: (hostId: string, port: number | null) => invoke<RemoteHost>('host_set_tunnel', { hostId, port }),
   hostTunnelPort: (hostId: string) => invoke<number | null>('host_tunnel_port', { hostId }),
   tailnetPeers: () => invoke<TailnetPeer[]>('tailnet_peers'),
+  /** The server's new version. */
+  serverUpdate: (hostId: string) => invoke<string>('server_update', { hostId }),
   pairingCodeOverSsh: (user: string | null, host: string) => invoke<string>('pairing_code_over_ssh', { user, host }),
   hostRename: (hostId: string, label: string) => invoke<RemoteHost>('host_rename', { hostId, label }),
   hostRemove: (hostId: string) => invoke<void>('host_remove', { hostId }),

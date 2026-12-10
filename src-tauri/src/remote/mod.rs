@@ -61,6 +61,10 @@ fn this_computer() -> String {
         .unwrap_or_else(|| "claude-manager".into())
 }
 
+/// The version of the server (Claude Manager's fork) the app knows: what
+/// the install script puts on a machine, and what "update" puts there.
+pub const SERVER_VERSION: &str = "v0.11.0-cm.3";
+
 /// Pairing with a host whose server listens on the host itself only:
 /// through an SSH tunnel to it, logging in as `user` (ssh's default when
 /// `None`) at `host`.
@@ -961,3 +965,12 @@ fn login_segment(login_id: &str) -> AppResult<&str> {
         .ok_or_else(|| AppError::Validation("that isn't a sign-in id".into()))
 }
 
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn installs_the_server_version_the_app_knows() {
+        let script = include_str!("../../../scripts/install-linux.sh");
+        assert!(script.contains(&format!("server_version:-{}}}", super::SERVER_VERSION)));
+    }
+}

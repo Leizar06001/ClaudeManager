@@ -3,10 +3,10 @@ import { useState } from 'react'
 
 import { api, errorMessage, isMissingRoute, type HostSecurity, type PairingCode, type RemoteHost } from '../api'
 import { HOST_TAG } from '../tailscalePolicy'
+import { ServerUpdate } from './ServerUpdate'
 import { Badge, ErrorText, useAction } from './ui'
 
-const TOO_OLD =
-  'Le serveur de cette machine est trop ancien pour le dire. Relance la commande d’installation sur la machine (Paramètres → Installer sur une machine) : elle met le serveur à jour.'
+const TOO_OLD = 'Le serveur de cette machine est trop ancien pour le dire.'
 
 type Tone = 'ok' | 'warn' | 'muted'
 type Line = { label: string; tone: Tone; text: string; detail?: string }
@@ -76,7 +76,13 @@ export function SecurityCard({ host }: { host: RemoteHost }) {
         </button>
       </div>
       {state.isLoading && <p className="muted">Lecture…</p>}
-      {state.isError && <p className={isMissingRoute(state.error) ? 'muted small' : 'error'}>{isMissingRoute(state.error) ? TOO_OLD : errorMessage(state.error)}</p>}
+      {state.isError && !isMissingRoute(state.error) && <p className="error">{errorMessage(state.error)}</p>}
+      {state.isError && isMissingRoute(state.error) && (
+        <div className="row">
+          <span className="muted small grow">{TOO_OLD}</span>
+          <ServerUpdate host={host} />
+        </div>
+      )}
       {state.data && (
         <dl className="grid">
           {securityLines(state.data).map((line) => (
