@@ -507,6 +507,16 @@ try {
   await page.getByText('WSL : Ubuntu-22.04').waitFor()
   await shot('09e-wsl-host')
 
+  // A session moves to another account of its machine, from its row's button.
+  await page.keyboard.press('Escape')
+  await page.locator('.nav-item.sub', { hasText: 'default' }).first().click()
+  await page.getByRole('button', { name: 'Transférer vers un autre compte de la machine' }).first().click()
+  await page.getByRole('menuitem', { name: 'Vers « work »' }).click()
+  await page.locator('.dialog-body').getByRole('button', { name: 'Transférer' }).click()
+  await page.waitForTimeout(500)
+  if (await page.locator('.error', { hasText: /transf/i }).count()) failures.push('the transfer failed')
+  await shot('19-transfer')
+
   // Closed and opened again: the page and the terminals' tabs come back, connected again.
   await page.keyboard.press('Escape')
   await page.locator('.nav-item', { hasText: 'vps-ovh' }).click({ button: 'right' })

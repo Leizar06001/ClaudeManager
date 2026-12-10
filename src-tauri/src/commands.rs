@@ -348,6 +348,21 @@ pub async fn session_stop(host_id: String, account: String, session_id: String) 
 }
 
 #[tauri::command]
+pub async fn session_transfer_plan(host_id: String, account: String, session_id: String, to: String) -> AppResult<serde_json::Value> {
+    remote::transfer_plan(&list()?, secrets::store(), &host_id, &account, &session_id, &to).await
+}
+
+#[tauri::command]
+pub async fn session_transfer(
+    host_id: String,
+    account: String,
+    session_id: String,
+    request: serde_json::Value,
+) -> AppResult<serde_json::Value> {
+    remote::transfer(&list()?, secrets::store(), &host_id, &account, &session_id, &request).await
+}
+
+#[tauri::command]
 pub async fn session_rename(
     host_id: String,
     account: String,

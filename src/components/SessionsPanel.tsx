@@ -1,8 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
-import { AppWindow, Archive, CircleStop, Eye, Globe, Pencil, Play, RotateCw, SquareTerminal } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { AppWindow, Archive, ArrowRightLeft, CircleStop, Eye, Globe, Pencil, Play, RotateCw, SquareTerminal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { api, errorMessage, type LaunchResult, type RemoteHost, type RemoteSession, type Settings, tmuxAttach } from '../api'
+import { api, errorMessage, type LaunchResult, type RemoteHost, type RemoteSession, type Settings, type TransferRequest, tmuxAttach } from '../api'
 import type { OpenWindow } from './AccountView'
 import { markSeen } from '../activity'
 import { ActivityBadge, useRowAttention } from './ActivityBadge'
@@ -227,6 +227,46 @@ function SessionRow({
     afterLaunch(await action.run('resume', () => api.sessionResume({ ...s, trustFolder: false })), title)
   const stop = () => action.run('stop', () => api.sessionStop(s))
 
+  // To another account of the same machine (the server moves all its files, and keeps a backup of what it replaces).
+  const queryClient = useQueryClient()
+  const accounts = useQuery({ queryKey: ['accounts', ids.hostId], queryFn: () => api.accountsList(ids.hostId) })
+  const others = (accounts.data ?? []).map((each) => each.name).filter((name) => name !== ids.account)
+  async function transfer(to: string) {
+    const plan = await action.run('transfer', () => api.sessionTransferPlan({ ...s, to }))
+    if (!plan) return
+    const request: TransferRequest = { to, stopFirst: false, replaceNewer: false, confirmRunning: false, memory: {} }
+    if (plan.running.length > 0) {
+      if (!(await ask(`« ${title} » tourne : l’arrêter, puis la transférer vers « ${to} » ?`, { ok: 'Arrêter et transférer' }))) return
+      request.stopFirst = true
+    } else if (!(await ask(`Transférer « ${title} » vers le compte « ${to} » ?`, { ok: 'Transférer' }))) return
+    if (plan.destinationNewer) {
+      if (!(await ask(`« ${to} » a une copie plus récente de cette session. La remplacer ? (Elle est gardée en sauvegarde.)`, { ok: 'Remplacer' })))
+        return
+      request.replaceNewer = true
+    }
+    const conflicts = plan.memory.filter((file) => file.action === 'conflict')
+    if (conflicts.length > 0) {
+      const ours = await ask(
+        `${conflicts.length} fichier(s) de mémoire du projet diffèrent des deux côtés. Garder la version de « ${ids.account} » ? (Annuler : celle de « ${to} ».)`,
+        { ok: `Celle de ${ids.account}` },
+      )
+      for (const file of conflicts) request.memory[file.path] = { take: ours ? 'source' : 'destination' }
+    }
+    const moved = await action.run('transfer', async () => {
+      await api.sessionTransfer({ ...s, request })
+      return true
+    })
+    if (moved) {
+      await queryClient.invalidateQueries({ queryKey: ['sessions', ids.hostId] })
+    }
+  }
+  function transferMenu(event: React.MouseEvent) {
+    menu.open(
+      event,
+      others.map((name) => ({ label: `Vers « ${name} »`, onClick: () => void transfer(name) })),
+    )
+  }
+
   async function rename() {
     const name = await askText('Nom de la session', session.title ?? '')
     if (name) await action.run('rename', () => api.sessionRename({ ...s, name }))
@@ -255,6 +295,7 @@ function SessionRow({
       !session.running ? { label: 'Reprendre', onClick: resume, disabled: busy } : null,
       { label: 'Renommer…', onClick: rename, disabled: busy },
       !session.running ? { label: 'Archiver…', onClick: archive, disabled: busy } : null,
+      ...others.map((name) => ({ label: `Transférer vers « ${name} »…`, onClick: () => void transfer(name), disabled: busy })),
       'separator',
       session.cwd && !favorites.isFavorite(ids.hostId, ids.account, session.cwd)
         ? {
@@ -335,6 +376,12 @@ function SessionRow({
           </>
         )}
         <IconButton icon={Pencil} label="Renommer" disabled={busy} onClick={rename} />
+        {others.length > 0 && (
+          // The menu opens where the click was: the button itself takes no event.
+          <span className="contents" onClick={transferMenu}>
+            <IconButton icon={ArrowRightLeft} label="Transférer vers un autre compte de la machine" disabled={busy} onClick={() => {}} />
+          </span>
+        )}
       </td>
     </tr>
   )

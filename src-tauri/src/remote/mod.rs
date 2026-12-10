@@ -546,6 +546,32 @@ pub async fn stop_rc_server(
 
 /// Give a session on the host a name, which its transcript, the registry and
 /// Remote Control all take.
+/// What moving a session to another account of the host would do.
+pub async fn transfer_plan(
+    list: &HostList,
+    secrets: &dyn SecretStore,
+    host_id: &str,
+    account: &str,
+    session_id: &str,
+    to: &str,
+) -> AppResult<serde_json::Value> {
+    let path = session_path(account, session_id, "transfer")?;
+    get(list, secrets, host_id, &path, &[("to", account_segment(to)?)]).await
+}
+
+/// Move a session to another account of the host, the plan's questions answered.
+pub async fn transfer(
+    list: &HostList,
+    secrets: &dyn SecretStore,
+    host_id: &str,
+    account: &str,
+    session_id: &str,
+    request: &serde_json::Value,
+) -> AppResult<serde_json::Value> {
+    let path = session_path(account, session_id, "transfer")?;
+    post(list, secrets, host_id, &path, request).await
+}
+
 pub async fn rename_session(
     list: &HostList,
     secrets: &dyn SecretStore,

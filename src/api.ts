@@ -149,6 +149,21 @@ export interface TermFrame {
   alternateScroll: boolean
 }
 
+/** Moving a session to another account of the same machine (the server's plan). */
+export interface TransferPlan {
+  running: unknown[]
+  destinationNewer: boolean
+  memory: { path: string; action: string }[]
+}
+
+export interface TransferRequest {
+  to: string
+  stopFirst: boolean
+  replaceNewer: boolean
+  confirmRunning: boolean
+  memory: Record<string, { take: 'source' | 'destination' }>
+}
+
 /** What Claude does on a host (server 0.11.0-cm.4). */
 export interface HostActivity {
   sessions: { sessionId: string; state: string; at: number }[]
@@ -466,6 +481,9 @@ export const api = {
   sessionStop: (a: HAS) => invoke<{ wasRunning: boolean }>('session_stop', a),
   sessionRename: (a: HAS & { name: string }) => invoke<{ name: string; live: boolean }>('session_rename', a),
   sessionArchive: (a: HAS) => invoke<{ archivedTo: string }>('session_archive', a),
+  /** What moving a session to another account of the machine would do, and what it needs decided. */
+  sessionTransferPlan: (a: HAS & { to: string }) => invoke<TransferPlan>('session_transfer_plan', a),
+  sessionTransfer: (a: HAS & { request: TransferRequest }) => invoke<unknown>('session_transfer', a),
   archivedList: (a: HA) => invoke<ArchivedSession[]>('archived_list', a),
   archiveRestore: (a: HAS & { archive: string }) => invoke<{ transcript: string }>('archive_restore', a),
   archiveDelete: (a: HAS & { archive: string }) => invoke<{ freedBytes: number }>('archive_delete', a),

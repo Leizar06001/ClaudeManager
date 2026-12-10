@@ -58,6 +58,8 @@ pub fn run() {
             commands::session_restart,
             commands::session_stop,
             commands::session_rename,
+            commands::session_transfer_plan,
+            commands::session_transfer,
             commands::session_archive,
             commands::archived_list,
             commands::archive_restore,
