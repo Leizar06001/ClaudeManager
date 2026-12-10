@@ -361,7 +361,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
     case 'open_tailscale_keys':
       return null
     case 'tailscale_tailnet':
-      if (args.token !== 'tskey-api-demo') throw { kind: 'Remote', code: 'unauthorized', message: 'Tailscale refuse ce jeton : expiré, révoqué, ou sans droit d’administration ?' }
+      if (args.token !== 'jeton-de-demo') throw { kind: 'Remote', code: 'unauthorized', message: 'Tailscale refuse ce jeton : expiré, révoqué, ou sans droit d’administration ?' }
       return {
         policy: {
           acls: [{ action: 'accept', src: ['*'], dst: ['*:*'] }],

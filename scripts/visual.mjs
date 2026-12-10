@@ -183,10 +183,10 @@ try {
 
   // Tailscale's rules: a bad token, then the demo one, the changes, applied.
   await page.getByRole('button', { name: 'Configurer…' }).click()
-  await page.getByLabel('Jeton d’API Tailscale').fill('tskey-api-wrong')
+  await page.getByLabel('Jeton d’API Tailscale').fill('jeton-faux')
   await page.getByRole('button', { name: 'Préparer' }).click()
   await page.getByText('Tailscale refuse ce jeton').waitFor()
-  await page.getByLabel('Jeton d’API Tailscale').fill('tskey-api-demo')
+  await page.getByLabel('Jeton d’API Tailscale').fill('jeton-de-demo')
   await page.getByRole('button', { name: 'Préparer' }).click()
   await page.getByText('Vérifiée par Tailscale.').waitFor()
   if (!(await page.locator('label', { hasText: 'Atelier' }).locator('input').isChecked())) failures.push('Atelier not preselected for tag:claude-host')

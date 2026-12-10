@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn takes_only_plain_tokens() {
-        assert_eq!(check_token(" tskey-api-abc-DEF123 \n").unwrap(), "tskey-api-abc-DEF123");
+        assert_eq!(check_token(" jeton-de-test-ABC123 \n").unwrap(), "jeton-de-test-ABC123");
         assert!(check_token("").is_err());
         assert!(check_token("tskey\r\nX-Evil: 1").is_err());
         assert!(check_token("a b").is_err());
@@ -306,8 +306,8 @@ mod tests {
         let run = tauri::async_runtime::block_on;
         let plain = vec!["server".to_owned()];
         let spaced = vec!["tag:a b".to_owned()];
-        assert!(run(set_tags("tskey-api-x", "../acl", &[])).is_err());
-        assert!(run(set_tags("tskey-api-x", "n123", &plain)).is_err());
-        assert!(run(set_tags("tskey-api-x", "n123", &spaced)).is_err());
+        assert!(run(set_tags("jeton-de-test", "../acl", &[])).is_err());
+        assert!(run(set_tags("jeton-de-test", "n123", &plain)).is_err());
+        assert!(run(set_tags("jeton-de-test", "n123", &spaced)).is_err());
     }
 }
