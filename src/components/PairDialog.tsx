@@ -46,8 +46,9 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
     <Modal title="Appairer une machine" onClose={onClose}>
       <ol className="steps">
         <li>
-          Sur la machine Linux, lance cette commande. Elle installe tmux, Claude Code, Tailscale et le serveur, puis
-          affiche un code d'appairage :
+          Sur la machine Linux, lance cette commande. Elle te demande comment l'app joindra la machine (Tailscale,
+          réseau local ou SSH seulement) et si Claude doit tourner sous un utilisateur dédié, sans sudo. Elle installe
+          ensuite tmux, Claude Code et le serveur, puis affiche un code d'appairage :
           <div className="row command">
             <code className="grow wrap">{INSTALL_COMMAND}</code>
             <button type="button" onClick={copyInstall}>

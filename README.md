@@ -52,14 +52,24 @@ Sur chaque machine (x86_64 ou arm64, avec systemd), une seule commande :
 curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/install-linux.sh | bash
 ```
 
-Le script ([scripts/install-linux.sh](scripts/install-linux.sh)) installe tmux, Claude Code,
-Tailscale (et connecte la machine à ton Tailnet : ouvre le lien qu'il affiche), puis
-`remote-control-conductor-server` v0.11.0, vérifié par SHA-256. Il installe ensuite le service et
-le laisse tourner même déconnecté, et affiche à la fin un code d'appairage. Colle ce code dans
-**+ Appairer une machine**. Relancer la commande ne refait que ce qui manque et donne un nouveau
-code.
+Le script ([scripts/install-linux.sh](scripts/install-linux.sh)) pose d'abord deux questions :
 
-Le PC Windows doit aussi être sur le même Tailnet (Tailscale pour Windows).
+- **Comment l'app joindra la machine.**
+  - **Tailscale** (recommandé) : seuls les appareils de ton Tailnet peuvent joindre le serveur, de
+    partout. Le script installe Tailscale et connecte la machine (ouvre le lien qu'il affiche) ; le
+    PC doit être sur le même Tailnet.
+  - **Réseau local** : seuls les appareils de ton réseau local, rien depuis Internet. Le pare-feu
+    (ufw) est ouvert à ce réseau seulement.
+  - **SSH seulement** : aucun port ouvert, l'app passe par SSH (ce tunnel arrive dans une prochaine
+    version de l'app).
+- **Un utilisateur dédié**, sans sudo ni mot de passe, pour faire tourner Claude : il ne touche ni à
+  tes fichiers ni à l'administration de la machine. Il peut reprendre tes clés SSH.
+
+Il installe ensuite tmux, Claude Code et le serveur (le fork de Claude Manager, vérifié par SHA-256),
+le service, qui tourne même déconnecté, et affiche à la fin un code d'appairage. Colle ce code dans
+**+ Appairer une machine**. Relancer la commande ne refait que ce qui manque, propose le mode
+réseau déjà choisi, met le serveur à jour sans couper les sessions, et donne un nouveau code.
+Sans terminal, `CM_NETWORK=tailscale|lan|ssh` et `CM_USER=<nom>` répondent aux questions.
 
 Pour SSH, l'utilisateur par défaut est le propriétaire du dossier personnel de la machine, et
 tout se règle dans l'app (page de la machine, carte **Accès SSH**) : utilisateur, clé, et
