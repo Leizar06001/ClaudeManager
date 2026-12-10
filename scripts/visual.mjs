@@ -289,6 +289,17 @@ try {
   await sshField.fill('claude@192.168.1.20')
   if (await page.getByText('Forme attendue').count()) failures.push('a plain user@IP is refused')
   await shot('09b-pair-ssh')
+  await page.getByText('Par un tunnel SSH').click()
+
+  // The tailnet's machines: paired, with a server (code over ssh), without.
+  await page.getByRole('button', { name: 'Chercher dans mon Tailnet…' }).click()
+  await page.getByText('appairée : Atelier').waitFor()
+  await page.locator('tr', { hasText: 'raspberry' }).getByText('pas de serveur').waitFor()
+  if (await page.locator('tr', { hasText: 'phone' }).count()) failures.push('a phone is listed among the machines')
+  await page.locator('tr', { hasText: 'nas' }).getByRole('button', { name: 'Obtenir le code par SSH' }).click()
+  await page.getByText(/Empreinte du certificat/).waitFor()
+  if (!(await page.locator('textarea').inputValue()).startsWith('aip1.')) failures.push('the code fetched over ssh is not in the field')
+  await shot('09c-pair-tailnet')
 } finally {
   await browser.close()
   vite.kill()

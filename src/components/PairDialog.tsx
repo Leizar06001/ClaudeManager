@@ -1,7 +1,8 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { api, errorMessage, type PairingPreview, type RemoteHost } from '../api'
-import { ErrorText, Modal, useAction } from './ui'
+import { api, errorMessage, type PairingPreview, type RemoteHost, type TailnetPeer } from '../api'
+import { Badge, ErrorText, Modal, useAction } from './ui'
 
 /** Prepares a Linux machine in one go: see scripts/install-linux.sh. */
 export const INSTALL_COMMAND =
@@ -65,6 +66,7 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
           Colle ici le code qu'elle affiche (valable 10 minutes, une seule fois). Expiré ? Relance la même commande.
         </li>
       </ol>
+      <TailnetMachines onCode={check} />
       <label className="field">
         Code d'appairage
         <textarea rows={3} value={code} onChange={(e) => check(e.target.value)} spellCheck={false} autoFocus />
@@ -126,4 +128,101 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
 export function parseTarget(text: string): { user: string | null; host: string } | null {
   const match = /^(?:([a-z_][a-z0-9_.-]{0,31})@)?([A-Za-z0-9][A-Za-z0-9.-]{0,252}|[0-9a-fA-F:]+)$/.exec(text.trim())
   return match ? { user: match[1] ?? null, host: match[2] } : null
+}
+
+/** The host part of `host:port` or `[v6]:port`, lowercased. */
+function hostPart(address: string): string {
+  const bracketed = /^\[([^\]]+)\]/.exec(address)
+  if (bracketed) return bracketed[1].toLowerCase()
+  return (address.split(':').length === 2 ? address.slice(0, address.lastIndexOf(':')) : address).toLowerCase()
+}
+
+/** Pure: the paired host a tailnet device is, by address or name. */
+export function pairedAs(peer: TailnetPeer, hosts: RemoteHost[]): RemoteHost | undefined {
+  const names = new Set([...peer.addresses, peer.dnsName, peer.name].map((name) => name.toLowerCase()))
+  return hosts.find(
+    (host) => host.addresses.some((address) => names.has(hostPart(address))) || names.has(host.hostname.toLowerCase()),
+  )
+}
+
+/**
+ * The Linux and macOS machines of the tailnet, as this PC's Tailscale sees
+ * them: which are paired, which run a server (whose code can be fetched
+ * over ssh), which need the install command.
+ */
+function TailnetMachines({ onCode }: { onCode: (code: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [user, setUser] = useState('')
+  const hosts = useQuery({ queryKey: ['hosts'], queryFn: api.hostsList })
+  const peers = useQuery({ queryKey: ['tailnetPeers'], queryFn: api.tailnetPeers, enabled: open })
+  const action = useAction()
+
+  async function fetchCode(peer: TailnetPeer) {
+    const code = await action.run(peer.name, () => api.pairingCodeOverSsh(user.trim() || null, peer.dnsName || peer.addresses[0]))
+    if (code) onCode(code)
+  }
+
+  if (!open)
+    return (
+      <p className="small">
+        <button type="button" className="link" onClick={() => setOpen(true)}>
+          Chercher dans mon Tailnet…
+        </button>{' '}
+        <span className="muted">les machines qui ont déjà un serveur donnent leur code par SSH, sans le recopier.</span>
+      </p>
+    )
+  const machines = (peers.data ?? []).filter((peer) => peer.os === 'linux' || peer.os === 'macOS')
+  return (
+    <div className="callout small">
+      <div className="row">
+        <strong className="grow">Machines de ton Tailnet</strong>
+        <input
+          value={user}
+          onChange={(e) => setUser(e.target.value)}
+          placeholder="utilisateur SSH (par défaut : le tien)"
+          aria-label="Utilisateur SSH"
+          spellCheck={false}
+        />
+        <button type="button" onClick={() => peers.refetch()} disabled={peers.isFetching}>
+          {peers.isFetching ? 'Recherche…' : 'Actualiser'}
+        </button>
+      </div>
+      {peers.isLoading && <p className="muted">Recherche…</p>}
+      {peers.isError && <p className="error">{errorMessage(peers.error)}</p>}
+      {peers.isSuccess && machines.length === 0 && <p className="muted">Aucune machine Linux ou macOS dans le Tailnet.</p>}
+      <table className="table">
+        <tbody>
+          {machines.map((peer) => {
+            const paired = pairedAs(peer, hosts.data ?? [])
+            return (
+              <tr key={peer.dnsName || peer.name}>
+                <td>
+                  <strong>{peer.name}</strong> <span className="muted">{peer.addresses[0]}</span>
+                </td>
+                <td>
+                  {paired ? (
+                    <Badge tone="ok">appairée : {paired.label}</Badge>
+                  ) : !peer.online ? (
+                    <span className="muted">hors ligne</span>
+                  ) : peer.server ? (
+                    <Badge tone="ok">serveur détecté</Badge>
+                  ) : (
+                    <span className="muted">pas de serveur : lance la commande d’installation dessus</span>
+                  )}
+                </td>
+                <td className="actions">
+                  {!paired && peer.online && peer.server && (
+                    <button type="button" onClick={() => fetchCode(peer)} disabled={action.busy !== null}>
+                      {action.busy === peer.name ? 'Connexion…' : 'Obtenir le code par SSH'}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <ErrorText error={action.error} />
+    </div>
+  )
 }

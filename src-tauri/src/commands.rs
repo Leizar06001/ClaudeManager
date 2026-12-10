@@ -45,6 +45,28 @@ pub async fn host_pair(
     remote::pair(&list()?, secrets::store(), &code, label, over_ssh).await
 }
 
+/// The tailnet's devices, as this computer's Tailscale sees them, and which
+/// run a Claude Manager server.
+#[tauri::command]
+pub async fn tailnet_peers() -> AppResult<Vec<crate::discover::Peer>> {
+    tauri::async_runtime::spawn_blocking(|| crate::discover::peers(7443))
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
+}
+
+/// Logs into a machine over ssh and has its server make a pairing code.
+#[tauri::command]
+pub async fn pairing_code_over_ssh(user: Option<String>, host: String) -> AppResult<String> {
+    let settings = settings::load()?;
+    let user = user.map(|user| user.trim().to_owned()).filter(|user| !user.is_empty());
+    if user.as_deref().is_some_and(|user| !remote::ssh_user_ok(user)) {
+        return Err(AppError::Validation("that isn't a Linux user name".into()));
+    }
+    tauri::async_runtime::spawn_blocking(move || crate::discover::pairing_code(user.as_deref(), &host, &settings))
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
+}
+
 /// The address ssh uses for the host (`None`: its name).
 #[tauri::command]
 pub fn host_set_ssh_host(host_id: String, ssh_host: Option<String>) -> AppResult<RemoteHost> {

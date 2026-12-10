@@ -116,6 +116,18 @@ export interface UsageReport {
   errors: string[]
 }
 
+/** A device of the tailnet, as this computer's Tailscale sees it. */
+export interface TailnetPeer {
+  name: string
+  dnsName: string
+  addresses: string[]
+  os: string
+  online: boolean
+  tags: string[]
+  /** A Claude Manager server answers on it. */
+  server: boolean
+}
+
 export interface PairingPreview {
   addresses: string[]
   fingerprint: string
@@ -356,6 +368,8 @@ export const api = {
   hostSetSshHost: (hostId: string, sshHost: string | null) => invoke<RemoteHost>('host_set_ssh_host', { hostId, sshHost }),
   hostSetTunnel: (hostId: string, port: number | null) => invoke<RemoteHost>('host_set_tunnel', { hostId, port }),
   hostTunnelPort: (hostId: string) => invoke<number | null>('host_tunnel_port', { hostId }),
+  tailnetPeers: () => invoke<TailnetPeer[]>('tailnet_peers'),
+  pairingCodeOverSsh: (user: string | null, host: string) => invoke<string>('pairing_code_over_ssh', { user, host }),
   hostRename: (hostId: string, label: string) => invoke<RemoteHost>('host_rename', { hostId, label }),
   hostRemove: (hostId: string) => invoke<void>('host_remove', { hostId }),
   hostSetSshUser: (hostId: string, user: string | null) => invoke<RemoteHost>('host_set_ssh_user', { hostId, user }),

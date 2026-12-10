@@ -391,6 +391,20 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       host.tunnelPort = (args.port as number | null) ?? null
       return host
     }
+    case 'tailnet_peers':
+      return [
+        { name: 'atelier', dnsName: 'atelier.tail1234.ts.net', addresses: ['100.101.102.103'], os: 'linux', online: true, tags: [], server: true },
+        { name: 'nas', dnsName: 'nas.tail1234.ts.net', addresses: ['100.70.0.5'], os: 'linux', online: true, tags: [], server: true },
+        { name: 'raspberry', dnsName: 'raspberry.tail1234.ts.net', addresses: ['100.70.0.6'], os: 'linux', online: true, tags: [], server: false },
+        { name: 'phone', dnsName: 'phone.tail1234.ts.net', addresses: ['100.70.0.7'], os: 'android', online: true, tags: [], server: false },
+        { name: 'vieux-serveur', dnsName: 'vieux-serveur.tail1234.ts.net', addresses: ['100.70.0.8'], os: 'linux', online: false, tags: [], server: false },
+      ]
+    case 'pairing_code_over_ssh':
+      if (args.host !== 'nas.tail1234.ts.net') throw { kind: 'Remote', code: 'ssh', message: 'Impossible d’obtenir le code par SSH : la machine refuse la clé SSH de ce PC' }
+      return 'aip1.eyJ2IjoxLCJob3N0cyI6WyIxMDAuNzAuMC41Ojc0NDMiXX0.c2VjcmV0'
+    case 'pairing_preview':
+      if (!(args.code as string).startsWith('aip1.')) throw { kind: 'Validation', message: 'Ce n’est pas un code d’appairage.' }
+      return { addresses: ['100.70.0.5:7443', 'nas.tail1234.ts.net:7443'], fingerprint: 'CD:'.repeat(31) + 'CD' }
     case 'host_tunnel_port':
       return hosts.find((candidate) => candidate.id === args.hostId)?.tunnelPort ? 52811 : null
     case 'host_set_ssh_key': {
