@@ -1242,3 +1242,230 @@ kbd {
 .uninstall button.link.danger-text {
   color: var(--danger);
 }
+
+/* ---- Terminaux dans l'app ---- */
+.main:has(> .terminals:not([hidden])) {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.terminals {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.terminals[hidden] {
+  display: none;
+}
+.term-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0.4rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex: none;
+}
+.term-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 16rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.7rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  color: var(--muted);
+  cursor: default;
+  user-select: none;
+  font-size: 0.85rem;
+}
+.term-tab.active {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+  margin-bottom: -1px;
+}
+.term-tab.drop {
+  outline: 2px solid var(--accent);
+}
+.term-tab button.icon,
+.term-bar button.icon {
+  padding: 0.1rem;
+  line-height: 0;
+  color: inherit;
+  opacity: 0.7;
+}
+.term-tab button.icon:hover,
+.term-bar button.icon:hover {
+  opacity: 1;
+}
+.term-add {
+  position: relative;
+  margin-left: 0.25rem;
+}
+.term-add > button {
+  font-size: 1.1rem;
+  padding: 0.1rem 0.6rem;
+}
+.term-add-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  min-width: 12rem;
+}
+.term-tab-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 0.4rem;
+}
+.term-tab-body[hidden] {
+  display: none;
+}
+.term-split {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.term-split.dir-column {
+  flex-direction: column;
+}
+.term-part {
+  flex-basis: 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.term-divider {
+  flex: none;
+  width: 6px;
+  cursor: col-resize;
+}
+.term-split.dir-column > .term-divider {
+  width: auto;
+  height: 6px;
+  cursor: row-resize;
+}
+.term-divider:hover {
+  background: var(--border);
+}
+.term-frame {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--term-bg);
+}
+.term-frame.dragged {
+  opacity: 0.45;
+}
+.term-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.15rem 0.3rem 0.15rem 0.6rem;
+  font-size: 0.78rem;
+  color: #9ca3af;
+  background: #1b1f24;
+  cursor: grab;
+  user-select: none;
+  flex: none;
+}
+.term-frame:has(.term-pane.focused) .term-bar {
+  color: #e5e7eb;
+}
+.term-pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0.3rem 0.4rem;
+  color: var(--term-text);
+  background: var(--term-bg);
+  outline: none;
+  cursor: text;
+}
+.term-screen {
+  position: relative;
+  white-space: pre;
+}
+.term-row {
+  overflow: hidden;
+}
+.term-cursor {
+  position: absolute;
+  pointer-events: none;
+  background: var(--term-text);
+  mix-blend-mode: difference;
+}
+.term-cursor.beam {
+  width: 2px !important;
+}
+.term-cursor.underline {
+  height: 2px !important;
+  margin-top: calc(1.3em - 2px);
+}
+.term-cursor.hollow,
+.term-cursor.unfocused {
+  background: transparent;
+  outline: 1px solid var(--term-text);
+  outline-offset: -1px;
+  mix-blend-mode: normal;
+}
+.term-offset {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 0.4rem;
+  font-size: 0.75rem;
+  background: #374151;
+  color: #e5e7eb;
+  border-radius: 0 0 0 4px;
+}
+.term-note {
+  margin: 0.5rem;
+}
+.term-ended {
+  position: absolute;
+  bottom: 0.3rem;
+  right: 0.5rem;
+  margin: 0;
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+  background: #374151;
+  color: #e5e7eb;
+  font: 0.8rem system-ui, sans-serif;
+}
+.term-drop {
+  position: absolute;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+}
+.term-drop.left { inset: 0 50% 0 0; }
+.term-drop.right { inset: 0 0 0 50%; }
+.term-drop.top { inset: 0 0 50% 0; }
+.term-drop.bottom { inset: 50% 0 0 0; }
+.term-drop.center { inset: 0; }
+.term-ghost {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  padding: 0.2rem 0.6rem;
+  border-radius: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
+  font-size: 0.8rem;
+}

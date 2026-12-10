@@ -6,6 +6,7 @@ import { api, errorMessage, type RemoteHost, type TmuxWindow, type WindowKey, tm
 import { useContextMenu } from './ContextMenu'
 import { TerminalView } from './TerminalView'
 import { ErrorText, Modal, useAction } from './ui'
+import { openInApp } from '../terminal/store'
 
 /** Scrollback that comes with each look, and with "more". */
 const HISTORY = 200
@@ -120,8 +121,9 @@ export function WindowDialog({
     if (keys.length) await send(keys)
   }
 
-  async function terminal() {
-    await action.run('terminal', () => api.openTerminal(host.id, tmuxAttach(window)))
+  function terminal() {
+    openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(window))
+    onClose()
   }
 
   return (

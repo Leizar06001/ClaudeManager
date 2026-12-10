@@ -13,6 +13,7 @@ import { Badge, ErrorText, formatBytes, shortPath, timeAgo, useAction } from './
 import { useFavorites } from '../favorites'
 import { useRefreshInterval, useSettings } from '../settings'
 import { ask, askText } from '../dialogs'
+import { openInApp } from '../terminal/store'
 
 export function sessionTitle(session: RemoteSession): string {
   return session.title ?? session.lastPrompt ?? session.id.slice(0, 8)
@@ -198,7 +199,7 @@ function SessionRow({
   }
   const ssh = () => {
     seen()
-    return session.window && action.run('ssh', () => api.openTerminal(ids.hostId, tmuxAttach(session.window!)))
+    if (session.window) openInApp(ids.hostId, title, tmuxAttach(session.window))
   }
   const restart = async () =>
     afterLaunch(await action.run('restart', () => api.sessionRestart({ ...s, trustFolder: false })), title)

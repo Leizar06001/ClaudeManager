@@ -47,6 +47,45 @@ const hosts: RemoteHost[] = [
 ]
 
 const wslInstalled = new Set<string>(['Ubuntu-22.04'])
+
+/** The demo's terminals: a prompt that echoes, Claude's screen for a tmux window. */
+let nextTerm = 1
+const terms = new Map<number, { prompt: string; typed: string; attach: string | null; lines: string[] }>()
+async function drawTerm(id: number) {
+  const term = terms.get(id)
+  if (!term) return
+  const rows = term.attach
+    ? [
+        [{ t: '╭─ Claude Code ─────────────────────────────╮', fg: 'p3' }],
+        [{ t: '│ ', fg: 'p3' }, { t: 'Refactor du parser', f: 1 }, { t: '                        │', fg: 'p3' }],
+        [{ t: '╰───────────────────────────────────────────╯', fg: 'p3' }],
+        [],
+        [{ t: '● ', fg: 'p2' }, { t: 'Lecture de src/parser.rs…' }],
+        [],
+        [{ t: '> ', fg: 'p8' }, { t: term.typed }],
+      ]
+    : [
+        [{ t: 'Welcome to Ubuntu 24.04 LTS', fg: 'p8' }],
+        ...term.lines.map((line) => (line.startsWith(term.prompt) ? [{ t: term.prompt, fg: 'p2', f: 1 }, { t: line.slice(term.prompt.length) }] : [{ t: line, fg: 'p4' }])),
+        [{ t: term.prompt, fg: 'p2', f: 1 }, { t: term.typed }],
+      ]
+  const last = rows.length - 1
+  const cursorColumn = rows[last].reduce((width, run) => width + run.t.length, 0)
+  await emit('terminal-frame', {
+    id,
+    rows,
+    columns: 80,
+    cursor: [last, cursorColumn],
+    cursorShape: 'block',
+    offset: 0,
+    history: 0,
+    appCursor: false,
+    bracketedPaste: false,
+    altScreen: Boolean(term.attach),
+    mouse: false,
+    alternateScroll: false,
+  })
+}
 /** Atelier's server is one version behind: « màj serveur ». */
 let atelierVersion = '0.11.0-cm.3'
 const wslCreated = new Set<string>()
@@ -422,6 +461,36 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
           resolve('0.11.0-cm.4')
         }, 800),
       )
+    case 'terminal_open': {
+      const id = nextTerm++
+      const host = hosts.find((each) => each.id === args.hostId)
+      terms.set(id, { prompt: `alex@${host?.hostname ?? 'machine'}:~$ `, typed: '', attach: args.attach as string | null, lines: [] })
+      setTimeout(() => void drawTerm(id), 150)
+      return id
+    }
+    case 'terminal_input': {
+      const term = terms.get(args.id as number)
+      if (!term) return null
+      for (const char of args.data as string) {
+        if (char === '\r') {
+          term.lines.push(term.prompt + term.typed)
+          if (term.typed === 'ls') term.lines.push('projets  notes.md  .claude-accounts')
+          term.typed = ''
+        } else if (char === '\x7f') term.typed = term.typed.slice(0, -1)
+        else if (char >= ' ') term.typed += char
+      }
+      void drawTerm(args.id as number)
+      return null
+    }
+    case 'terminal_redraw':
+    case 'terminal_resize':
+      void drawTerm(args.id as number)
+      return null
+    case 'terminal_scroll':
+      return null
+    case 'terminal_close':
+      terms.delete(args.id as number)
+      return null
     case 'wsl_distros':
       return [
         { name: 'Ubuntu-22.04', running: true, version: 2, default: true, server: wslInstalled.has('Ubuntu-22.04'), serverUser: 'alex' },

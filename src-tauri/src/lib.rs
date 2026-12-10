@@ -9,6 +9,7 @@ mod ssh;
 mod ssh_agent;
 mod tunnel;
 mod tailscale;
+mod terminal;
 mod usage;
 mod wsl;
 
@@ -90,6 +91,12 @@ pub fn run() {
             commands::server_update,
             commands::open_shell,
             commands::server_uninstall,
+            commands::terminal_open,
+            commands::terminal_input,
+            commands::terminal_resize,
+            commands::terminal_scroll,
+            commands::terminal_redraw,
+            commands::terminal_close,
             commands::wsl_distros,
             commands::wsl_install,
             commands::wsl_create,
@@ -115,9 +122,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Claude Manager")
         .run(|_, event| {
-            // The SSH tunnels close with the app.
+            // The SSH tunnels and the app's terminals close with it.
             if let tauri::RunEvent::Exit = event {
                 tunnel::close_all();
+                terminal::close_all();
             }
         });
 }

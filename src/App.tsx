@@ -15,16 +15,20 @@ import { useSessionWatcher } from './watcher'
 import { TailscaleCheck } from './components/TailscaleCheck'
 import { DialogHost } from './dialogs'
 import type { HostFocus } from './serverVersion'
+import { TerminalsPage } from './components/TerminalsPage'
+import { onShow } from './terminal/store'
 
 export type Selection =
   | { kind: 'overview' }
   | { kind: 'settings' }
   | { kind: 'usage' }
+  | { kind: 'terminals' }
   | { kind: 'host'; hostId: string; focus?: HostFocus }
   | { kind: 'account'; hostId: string; account: string; open?: OpenWindow }
 
 export function App() {
   const [selection, setSelection] = useState<Selection>({ kind: 'overview' })
+  useEffect(() => onShow(() => setSelection({ kind: 'terminals' })), [])
   const [pairing, setPairing] = useState(false)
   const hosts = useQuery({ queryKey: ['hosts'], queryFn: api.hostsList })
 
@@ -71,6 +75,7 @@ export function App() {
           <Overview hosts={hosts.data ?? []} onPair={() => setPairing(true)} onSelect={setSelection} />
         )}
         {selection.kind === 'usage' && <UsageView hosts={hosts.data ?? []} />}
+        <TerminalsPage hidden={selection.kind !== 'terminals'} />
         {selection.kind === 'settings' && <SettingsView hosts={hosts.data ?? []} />}
         {selection.kind === 'host' && host && (
           <HostView

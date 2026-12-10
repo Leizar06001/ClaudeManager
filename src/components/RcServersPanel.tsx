@@ -10,6 +10,7 @@ import { FolderDialog } from './FolderDialog'
 import { Badge, ErrorText, shortPath, useAction } from './ui'
 import { useRefreshInterval } from '../settings'
 import { ask } from '../dialogs'
+import { openInApp } from '../terminal/store'
 
 /** `claude remote-control` servers: they let the Claude apps start new sessions in a folder. */
 export function RcServersPanel({
@@ -93,8 +94,8 @@ export function RcServersPanel({
                     <IconButton
                       icon={SquareTerminal}
                       tone="window"
-                      label="SSH : ouvrir la fenêtre dans un terminal"
-                      onClick={() => action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(server.window!)))}
+                      label="Terminal : la fenêtre dans un terminal de l’app"
+                      onClick={() => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!))}
                     />
                   )}
                   <IconButton icon={CircleStop} tone="stop" label="Arrêter le serveur" disabled={action.busy !== null} onClick={stop} />

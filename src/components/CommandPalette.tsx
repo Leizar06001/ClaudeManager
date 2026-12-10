@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { api, errorMessage, type RemoteAccount, type RemoteHost, type RemoteSession, tmuxAttach } from '../api'
+import { errorMessage, type RemoteAccount, type RemoteHost, type RemoteSession, tmuxAttach } from '../api'
 import type { Selection } from '../App'
 import { useFavorites } from '../favorites'
 import { useSettings } from '../settings'
 import { clickAction, sessionTitle } from './SessionsPanel'
+import { openInApp } from '../terminal/store'
 
 interface Item {
   id: string
@@ -92,7 +93,7 @@ export function CommandPalette({
             run: () => {
               if (action === 'window' && session.window)
                 onSelect({ kind: 'account', hostId: host.id, account: account.name, open: { window: session.window, title } })
-              else if (action === 'ssh' && session.window) return api.openTerminal(host.id, tmuxAttach(session.window))
+              else if (action === 'ssh' && session.window) openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window))
               else onSelect({ kind: 'account', hostId: host.id, account: account.name })
             },
           })

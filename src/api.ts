@@ -118,6 +118,31 @@ export interface UsageReport {
   errors: string[]
 }
 
+/** A run of cells with one look, in a terminal of the app. `f`: bold 1, italic 2, underline 4, strikeout 8, dim 16, inverse 32, hidden 64. Colors: `#rrggbb` or `pN` (palette entry N). */
+export interface TermRun {
+  t: string
+  fg?: string
+  bg?: string
+  f?: number
+}
+
+/** The visible screen of a terminal of the app, and the modes that change what keys send. */
+export interface TermFrame {
+  id: number
+  rows: TermRun[][]
+  columns: number
+  cursor: [number, number] | null
+  cursorShape: 'block' | 'underline' | 'beam' | 'hollow'
+  /** Lines scrolled back, and how many there are. */
+  offset: number
+  history: number
+  appCursor: boolean
+  bracketedPaste: boolean
+  altScreen: boolean
+  mouse: boolean
+  alternateScroll: boolean
+}
+
 /** A WSL distribution on this PC. */
 export interface WslDistro {
   name: string
@@ -437,6 +462,19 @@ export const api = {
   openTerminal: (hostId: string, attach: string) => invoke<void>('open_terminal', { hostId, attach }),
   /** A console with a shell on the host, over ssh, without Claude. */
   openShell: (hostId: string) => invoke<void>('open_shell', { hostId }),
+  /** A terminal in the app: a shell on the host, or a session's tmux window (`attach`). */
+  terminalOpen: (
+    hostId: string,
+    attach: string | null,
+    columns: number,
+    rows: number,
+    theme: { foreground: number[]; background: number[] },
+  ) => invoke<number>('terminal_open', { hostId, attach, columns, rows, theme }),
+  terminalInput: (id: number, data: string) => invoke<void>('terminal_input', { id, data }),
+  terminalResize: (id: number, columns: number, rows: number) => invoke<void>('terminal_resize', { id, columns, rows }),
+  terminalScroll: (id: number, lines: number) => invoke<void>('terminal_scroll', { id, lines }),
+  terminalRedraw: (id: number) => invoke<void>('terminal_redraw', { id }),
+  terminalClose: (id: number) => invoke<void>('terminal_close', { id }),
   /** A console on the host that uninstalls the server, asking about each program installed with it. */
   serverUninstall: (hostId: string) => invoke<void>('server_uninstall', { hostId }),
   sshKeysList: () => invoke<SshKey[]>('ssh_keys_list'),

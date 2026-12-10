@@ -13,6 +13,7 @@ import { Badge, ErrorText, shortPath, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
 import { HostBadges } from './HostBadges'
 import type { Selection } from '../App'
+import { openInApp } from '../terminal/store'
 
 interface Row {
   host: RemoteHost
@@ -122,7 +123,7 @@ export function Overview({
                 }
                 const ssh = () => {
                   markSeen(host.id, session.id)
-                  return session.window && action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(session.window!)))
+                  if (session.window) openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window))
                 }
                 const click = clickAction(session, serverTmux, settings.sessionClick)
                 return (
@@ -142,7 +143,10 @@ export function Overview({
                         session.bridgeSessionId ? { label: 'Ouvrir sur claude.ai', onClick: () => api.openInClaude(session.bridgeSessionId!, false) } : null,
                         session.bridgeSessionId ? { label: "Ouvrir dans l'app Claude", onClick: () => api.openInClaude(session.bridgeSessionId!, true) } : null,
                         own ? { label: 'Afficher la fenêtre', onClick: showWindow } : null,
-                        session.window ? { label: 'Ouvrir en SSH', onClick: ssh } : null,
+                        session.window ? { label: 'Ouvrir dans un terminal', onClick: ssh } : null,
+                        session.window
+                          ? { label: 'Ouvrir dans un terminal externe', onClick: () => action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(session.window!))) }
+                          : null,
                         'separator',
                         menu.copy('Copier le dossier', session.cwd),
                         menu.copy("Copier l'ID de session", session.id),
@@ -170,7 +174,7 @@ export function Overview({
                         </>
                       )}
                       {own && <IconButton icon={Eye} tone="window" label="Fenêtre : voir l'écran et taper dedans, ici" onClick={showWindow} />}
-                      {session.window && <IconButton icon={SquareTerminal} tone="window" label="SSH : ouvrir la fenêtre dans un terminal" onClick={ssh} />}
+                      {session.window && <IconButton icon={SquareTerminal} tone="window" label="Terminal : la fenêtre dans un terminal de l’app" onClick={ssh} />}
                     </td>
                   </tr>
                 )

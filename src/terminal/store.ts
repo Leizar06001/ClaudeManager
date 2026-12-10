@@ -1,0 +1,208 @@
+import { listen } from '@tauri-apps/api/event'
+import { useSyncExternalStore } from 'react'
+
+import { api, type TermFrame } from '../api'
+import { insert, move, pane, panes, remove, setRatio, type Edge, type LayoutNode } from './layout'
+
+/** One terminal: where it runs, and its engine once started. */
+export interface PaneInfo {
+  id: string
+  hostId: string
+  /** What the pane is called: the machine, and the session for a tmux window. */
+  label: string
+  /** A tmux attach command: a session's window instead of a shell. */
+  attach: string | null
+  termId: number | null
+  /** What the program says it is (OSC title). */
+  title: string
+  /** It ended, with this code (null: unknown). */
+  exited: number | null | undefined
+  error: string | null
+}
+
+export interface Tab {
+  id: string
+  root: LayoutNode
+  focused: string
+}
+
+interface State {
+  tabs: Tab[]
+  active: string | null
+  panes: Record<string, PaneInfo>
+}
+
+let state: State = { tabs: [], active: null, panes: {} }
+const listeners = new Set<() => void>()
+let counter = 0
+const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(counter++).toString(36)}`
+
+function set(next: State) {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function useTerminals(): State {
+  return useSyncExternalStore(subscribe, () => state)
+}
+
+export function terminalCount(): number {
+  return Object.keys(state.panes).length
+}
+
+// ---- Frames, per engine: only that pane redraws. ----
+
+const frames = new Map<number, TermFrame>()
+const frameListeners = new Map<number, Set<() => void>>()
+let listening = false
+
+function listenOnce() {
+  if (listening) return
+  listening = true
+  void listen<TermFrame>('terminal-frame', ({ payload }) => {
+    frames.set(payload.id, payload)
+    for (const listener of frameListeners.get(payload.id) ?? []) listener()
+  })
+  void listen<{ id: number; title?: string }>('terminal-title', ({ payload }) => {
+    updateByTerm(payload.id, { title: payload.title ?? '' })
+  })
+  void listen<{ id: number; code?: number }>('terminal-exit', ({ payload }) => {
+    updateByTerm(payload.id, { exited: payload.code ?? null })
+  })
+}
+
+export function useFrame(termId: number | null): TermFrame | undefined {
+  return useSyncExternalStore(
+    (listener) => {
+      if (termId === null) return () => {}
+      const set = frameListeners.get(termId) ?? new Set()
+      set.add(listener)
+      frameListeners.set(termId, set)
+      return () => set.delete(listener)
+    },
+    () => (termId === null ? undefined : frames.get(termId)),
+  )
+}
+
+function updateByTerm(termId: number, change: Partial<PaneInfo>) {
+  const found = Object.values(state.panes).find((each) => each.termId === termId)
+  if (found) updatePane(found.id, change)
+}
+
+export function updatePane(id: string, change: Partial<PaneInfo>) {
+  const before = state.panes[id]
+  if (!before) return
+  set({ ...state, panes: { ...state.panes, [id]: { ...before, ...change } } })
+}
+
+// ---- Tabs and panes ----
+
+function newPane(hostId: string, label: string, attach: string | null): PaneInfo {
+  listenOnce()
+  return { id: newId('p'), hostId, label, attach, termId: null, title: '', exited: undefined, error: null }
+}
+
+/** What shows the terminals page (the app sets it). */
+let show: (() => void) | null = null
+export function onShow(callback: () => void) {
+  show = callback
+}
+
+/** A terminal in a new tab, and the terminals page shown. */
+export function openInApp(hostId: string, label: string, attach: string | null = null): void {
+  openTab(hostId, label, attach)
+  show?.()
+}
+
+/** A terminal in a new tab. */
+export function openTab(hostId: string, label: string, attach: string | null = null): string {
+  const info = newPane(hostId, label, attach)
+  const tab: Tab = { id: newId('t'), root: pane(info.id), focused: info.id }
+  set({ tabs: [...state.tabs, tab], active: tab.id, panes: { ...state.panes, [info.id]: info } })
+  return tab.id
+}
+
+/** A terminal next to `target`, in its tab (the same machine when not said). */
+export function split(target: string, edge: Exclude<Edge, 'center'>, hostId?: string, label?: string): void {
+  const base = state.panes[target]
+  const tab = state.tabs.find((each) => panes(each.root).includes(target))
+  if (!base || !tab) return
+  const info = newPane(hostId ?? base.hostId, label ?? base.label.split(' · ')[0], null)
+  set({
+    ...state,
+    tabs: state.tabs.map((each) => (each === tab ? { ...each, root: insert(each.root, target, info.id, edge), focused: info.id } : each)),
+    panes: { ...state.panes, [info.id]: info },
+  })
+}
+
+export function closePane(id: string): void {
+  const info = state.panes[id]
+  if (info?.termId != null) void api.terminalClose(info.termId)
+  const rest = { ...state.panes }
+  delete rest[id]
+  const tabs = state.tabs.flatMap((tab) => {
+    if (!panes(tab.root).includes(id)) return [tab]
+    const root = remove(tab.root, id)
+    if (!root) return []
+    return [{ ...tab, root, focused: tab.focused === id ? panes(root)[0] : tab.focused }]
+  })
+  const active = tabs.some((tab) => tab.id === state.active) ? state.active : (tabs.at(-1)?.id ?? null)
+  set({ tabs, active, panes: rest })
+}
+
+export function closeTab(tabId: string): void {
+  const tab = state.tabs.find((each) => each.id === tabId)
+  for (const id of tab ? panes(tab.root) : []) closePane(id)
+}
+
+export function activate(tabId: string): void {
+  set({ ...state, active: tabId })
+}
+
+export function focus(paneId: string): void {
+  set({ ...state, tabs: state.tabs.map((tab) => (panes(tab.root).includes(paneId) ? { ...tab, focused: paneId } : tab)) })
+}
+
+/** A pane dropped on another, maybe in another tab. */
+export function movePane(moved: string, target: string, edge: Edge): void {
+  if (moved === target) return
+  const from = state.tabs.find((tab) => panes(tab.root).includes(moved))
+  const to = state.tabs.find((tab) => panes(tab.root).includes(target))
+  if (!from || !to) return
+  if (from === to) {
+    set({ ...state, tabs: state.tabs.map((tab) => (tab === from ? { ...tab, root: move(tab.root, moved, target, edge), focused: moved } : tab)) })
+    return
+  }
+  const left = remove(from.root, moved)
+  const placed = insert(to.root, target, moved, edge === 'center' ? 'right' : edge)
+  const tabs = state.tabs.flatMap((tab) => {
+    if (tab === from) return left ? [{ ...tab, root: left, focused: panes(left)[0] }] : []
+    if (tab === to) return [{ ...tab, root: placed, focused: moved }]
+    return [tab]
+  })
+  set({ ...state, tabs, active: to.id })
+}
+
+/** A pane dropped on a tab's title: at the right of that tab's focused pane. */
+export function moveToTab(moved: string, tabId: string): void {
+  const to = state.tabs.find((tab) => tab.id === tabId)
+  if (to && !panes(to.root).includes(moved)) movePane(moved, to.focused, 'right')
+}
+
+/** A pane in a tab of its own. */
+export function detach(moved: string): void {
+  const from = state.tabs.find((tab) => panes(tab.root).includes(moved))
+  if (!from || from.root.kind === 'pane') return
+  const left = remove(from.root, moved)!
+  const tab: Tab = { id: newId('t'), root: pane(moved), focused: moved }
+  set({ ...state, tabs: [...state.tabs.map((each) => (each === from ? { ...each, root: left, focused: panes(left)[0] } : each)), tab], active: tab.id })
+}
+
+export function resizeSplit(tabId: string, splitId: string, ratio: number): void {
+  set({ ...state, tabs: state.tabs.map((tab) => (tab.id === tabId ? { ...tab, root: setRatio(tab.root, splitId, ratio) } : tab)) })
+}

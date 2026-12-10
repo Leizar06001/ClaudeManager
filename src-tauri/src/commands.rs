@@ -473,6 +473,54 @@ pub async fn server_uninstall(host_id: String) -> AppResult<()> {
     ssh::open_running(&host, user.as_deref(), line, &settings::load()?)
 }
 
+// ---- Terminaux dans l'app ----
+
+/// A terminal on the host in the app: a shell, or a session's tmux window
+/// (`attach`). Its id; frames come as `terminal-frame` events.
+#[tauri::command]
+pub async fn terminal_open(
+    app: tauri::AppHandle,
+    host_id: String,
+    attach: Option<String>,
+    columns: u16,
+    rows: u16,
+    theme: crate::terminal::Theme,
+) -> AppResult<u64> {
+    let list = list()?;
+    let host = list.find(&host_id)?;
+    if let Some(attach) = &attach {
+        remote::terminal_attach_args(&host, attach)?;
+    }
+    let user = ssh_user(&list, &host).await;
+    let (program, words) = ssh::terminal_command(&host, user.as_deref(), attach.as_deref(), &settings::load()?)?;
+    crate::terminal::open(app, &program, words, columns, rows, theme)
+}
+
+#[tauri::command]
+pub fn terminal_input(id: u64, data: String) -> AppResult<()> {
+    crate::terminal::input(id, data)
+}
+
+#[tauri::command]
+pub fn terminal_resize(id: u64, columns: u16, rows: u16) -> AppResult<()> {
+    crate::terminal::resize(id, columns, rows)
+}
+
+#[tauri::command]
+pub fn terminal_scroll(id: u64, lines: i32) -> AppResult<()> {
+    crate::terminal::scroll(id, lines)
+}
+
+#[tauri::command]
+pub fn terminal_redraw(id: u64) -> AppResult<()> {
+    crate::terminal::redraw(id)
+}
+
+#[tauri::command]
+pub fn terminal_close(id: u64) -> AppResult<()> {
+    crate::terminal::close(id)
+}
+
 /// Opens a new console with a shell on the host over ssh, without Claude.
 #[tauri::command]
 pub async fn open_shell(host_id: String) -> AppResult<()> {

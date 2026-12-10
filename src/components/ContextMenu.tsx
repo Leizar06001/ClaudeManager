@@ -38,7 +38,7 @@ export function useContextMenu(): MenuApi {
   return api
 }
 
-async function writeClipboard(text: string) {
+export async function writeClipboard(text: string) {
   try {
     await writeText(text)
   } catch {
@@ -46,7 +46,7 @@ async function writeClipboard(text: string) {
   }
 }
 
-async function readClipboard(): Promise<string> {
+export async function readClipboard(): Promise<string> {
   try {
     return (await readText()) ?? ''
   } catch {

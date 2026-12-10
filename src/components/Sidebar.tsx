@@ -12,6 +12,7 @@ import { useAttention } from '../activity'
 import { useFavorites } from '../favorites'
 import { ask, askText, tell } from '../dialogs'
 import { HostBadges } from './HostBadges'
+import { openInApp, useTerminals } from '../terminal/store'
 
 export function Sidebar({
   hosts,
@@ -41,6 +42,7 @@ export function Sidebar({
       >
         Usage
       </button>
+      <TerminalsNav active={selection.kind === 'terminals'} onSelect={onSelect} />
       <Favorites hosts={hosts} onSelect={onSelect} />
       <div className="nav-section">Machines</div>
       {hosts.map((host) => (
@@ -99,7 +101,8 @@ function HostEntry({
   function hostMenu(event: React.MouseEvent) {
     menu.open(event, [
       { label: 'Ouvrir', onClick: () => onSelect({ kind: 'host', hostId: host.id }) },
-      { label: host.wslDistro ? 'Terminal' : 'Terminal SSH', onClick: () => void change(() => api.openShell(host.id)) },
+      { label: host.wslDistro ? 'Terminal' : 'Terminal SSH', onClick: () => openInApp(host.id, host.label) },
+      { label: 'Terminal externe', onClick: () => void change(() => api.openShell(host.id)) },
       {
         label: 'Renommer…',
         onClick: async () => {
@@ -254,5 +257,17 @@ function AttentionCount({ hostId, account }: { hostId: string; account: string }
     <span className="count attention" title={`${n} session(s) t’attendent : Claude a fini ou pose une question`}>
       {n}
     </span>
+  )
+}
+
+/** The app's terminals, and how many are open. */
+function TerminalsNav({ active, onSelect }: { active: boolean; onSelect: (selection: Selection) => void }) {
+  const { panes } = useTerminals()
+  const count = Object.keys(panes).length
+  return (
+    <button type="button" className={active ? 'nav-item active' : 'nav-item'} onClick={() => onSelect({ kind: 'terminals' })}>
+      <span className="grow">Terminaux</span>
+      {count > 0 && <span className="count">{count}</span>}
+    </button>
   )
 }

@@ -487,6 +487,32 @@ pub fn open_attach(host: &RemoteHost, user: Option<&str>, attach: &str, settings
     open_running(host, user, attach, settings)
 }
 
+/// The program and words that give a terminal on the host: a shell, or
+/// `attach` (a checked tmux attach) run there. For the app's own terminals.
+pub fn terminal_command(
+    host: &RemoteHost,
+    user: Option<&str>,
+    attach: Option<&str>,
+    settings: &Settings,
+) -> AppResult<(String, Vec<String>)> {
+    if let Some(distro) = &host.wsl_distro {
+        let mut words = wsl_words(distro, user)?;
+        match attach {
+            Some(attach) => words.extend(["--exec".to_owned(), "sh".to_owned(), "-c".to_owned(), attach.to_owned()]),
+            None => words.extend(["--cd".to_owned(), "~".to_owned()]),
+        }
+        return Ok(("wsl.exe".to_owned(), words));
+    }
+    let key = key_for(host, settings)?;
+    let mut words = vec!["-t".to_owned()];
+    words.extend(base_options(key.as_deref(), settings));
+    words.extend(["--".to_owned(), target(host, user)?]);
+    if let Some(attach) = attach {
+        words.push(attach.to_owned());
+    }
+    Ok(("ssh".to_owned(), words))
+}
+
 /// A console running `line` on the host, with a terminal (it may ask
 /// questions): over ssh, or through `wsl.exe` for WSL.
 pub fn open_running(host: &RemoteHost, user: Option<&str>, line: &str, settings: &Settings) -> AppResult<()> {

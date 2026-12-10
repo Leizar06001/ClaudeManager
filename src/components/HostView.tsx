@@ -13,6 +13,7 @@ import { Badge, ErrorText, useAction } from './ui'
 import { effortModels } from '../claudeModels'
 import { useRefreshInterval, useSettings } from '../settings'
 import { ask, askText } from '../dialogs'
+import { openInApp } from '../terminal/store'
 
 export function HostView({
   host,
@@ -102,7 +103,7 @@ export function HostView({
           </p>
         </div>
         <div className="actions">
-          <button type="button" onClick={() => action.run('shell', () => api.openShell(host.id))}>
+          <button type="button" onClick={() => openInApp(host.id, host.label)}>
             {host.wslDistro ? 'Terminal' : 'Terminal SSH'}
           </button>
           <button type="button" onClick={rename}>
