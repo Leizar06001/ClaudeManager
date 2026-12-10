@@ -39,6 +39,8 @@ keyring = { version = "3", features = ["windows-native", "apple-native", "linux-
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# La taille et la place de la fenêtre, remises à l'ouverture.
+tauri-plugin-window-state = "2"
 
 [dev-dependencies]
 tempfile = "3"

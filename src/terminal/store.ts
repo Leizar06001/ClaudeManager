@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react'
 
 import { api, type TermFrame } from '../api'
 import { insert, move, pane, panes, remove, setRatio, type Edge, type LayoutNode } from './layout'
+import { restoredState, type SavedTabs } from './saved'
 
 /** One terminal: where it runs, and its engine once started. */
 export interface PaneInfo {
@@ -21,6 +22,10 @@ export interface PaneInfo {
   /** It ended, with this code (null: unknown). */
   exited: number | null | undefined
   error: string | null
+  /** Put back at start: it doesn't start a stopped WSL distribution on its own. */
+  restored?: boolean
+  /** Its WSL distribution is stopped: a button starts it. */
+  wslStopped?: boolean
 }
 
 export interface Tab {
@@ -35,13 +40,29 @@ interface State {
   panes: Record<string, PaneInfo>
 }
 
-let state: State = { tabs: [], active: null, panes: {} }
+// ---- The tabs, kept between runs: put back (and reconnected) at start. ----
+
+const SAVE_KEY = 'terminalTabs'
+
+function save(next: State) {
+  const panes = Object.fromEntries(
+    Object.entries(next.panes).map(([id, { hostId, label, attach, account, sessionId }]) => [id, { hostId, label, attach, account, sessionId }]),
+  )
+  try {
+    globalThis.localStorage?.setItem(SAVE_KEY, JSON.stringify({ tabs: next.tabs, active: next.active, panes } satisfies SavedTabs))
+  } catch {
+    // Storage full or refused: the tabs just won't come back.
+  }
+}
+
+let state: State = restoredState(globalThis.localStorage?.getItem(SAVE_KEY) ?? null)
 const listeners = new Set<() => void>()
 let counter = 0
 const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(counter++).toString(36)}`
 
 function set(next: State) {
   state = next
+  save(next)
   for (const listener of listeners) listener()
 }
 
@@ -92,7 +113,8 @@ const frames = new Map<number, TermFrame>()
 const frameListeners = new Map<number, Set<() => void>>()
 let listening = false
 
-function listenOnce() {
+/** The engines' events (screens, titles, ends), listened to once: before a terminal connects. */
+export function listenOnce() {
   if (listening) return
   listening = true
   void listen<TermFrame>('terminal-frame', ({ payload }) => {
@@ -165,6 +187,11 @@ export function onShow(callback: () => void) {
 export function openInApp(hostId: string, label: string, attach: string | null = null, from: From = {}, reuse = false): void {
   if (!(reuse && reveal(hostId, attach, from))) openTab(hostId, label, attach, from)
   show?.()
+}
+
+/** A tab of the app shows this session: it's seen when that tab is looked at, not elsewhere. */
+export function hasTab(hostId: string, sessionId: string): boolean {
+  return Object.values(state.panes).some((info) => info.hostId === hostId && info.sessionId === sessionId)
 }
 
 /** The live pane already showing this session (or this window), if any. */

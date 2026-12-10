@@ -365,7 +365,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
     case 'dirs_list':
       if (args.path === '~/.claude-manager/state') {
         if (!answers(args.hostId)) throw { kind: 'Remote', code: 'not_found', message: "~/.claude-manager/state doesn't exist." }
-        // Refactor du parser works, then is done after a few looks.
+        // Refactor du parser works for a few looks, is done, and starts again: every check gets its « a fini ».
         stateLooks += 1
         const t = Math.floor(Date.now() / 1000)
         return {
@@ -375,7 +375,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
           truncated: false,
           entries: [
             `1a2b3c4d-0000-4000-8000-000000000001.working.${t - 30}`,
-            `1a2b3c4d-0000-4000-8000-000000000002.${stateLooks > 2 ? 'idle' : 'working'}.${t - 5}`,
+            `1a2b3c4d-0000-4000-8000-000000000002.${stateLooks % 6 >= 1 && stateLooks % 6 <= 2 ? 'working' : 'idle'}.${t - 5}`,
             `1a2b3c4d-0000-4000-8000-000000000003.question.${t - 60}`,
           ].map((name) => ({ name, path: `/home/alex/.claude-manager/state/${name}` })),
         }

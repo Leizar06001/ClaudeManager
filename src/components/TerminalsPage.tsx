@@ -94,7 +94,7 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     return { label: info.title && !info.attach ? `${info.label} · ${info.title}` : info.label, color }
   }
   // Claude's state in the tab: the one that most needs the user.
-  useActivityVersion()
+  const activityVersion = useActivityVersion()
   function tabState(tab: Tab): 'question' | 'done' | 'working' | null {
     const shown = panes(tab.root).flatMap((id) => {
       const info = all[id]
@@ -102,6 +102,21 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     })
     return (['question', 'done', 'working'] as const).find((state) => shown.includes(state)) ?? null
   }
+  // The tab in view, in a window that has the focus: what Claude finished there is seen.
+  useEffect(() => {
+    if (hidden || !active) return
+    const look = () => {
+      if (!document.hasFocus()) return
+      const tab = tabs.find((each) => each.id === active)
+      for (const id of tab ? panes(tab.root) : []) {
+        const info = all[id]
+        if (info?.sessionId && shownActivity(info.hostId, info.sessionId) === 'done') markSeen(info.hostId, info.sessionId)
+      }
+    }
+    look()
+    window.addEventListener('focus', look)
+    return () => window.removeEventListener('focus', look)
+  }, [hidden, active, tabs, all, activityVersion])
   function tabColor(tab: Tab): string | null {
     return panes(tab.root).map((id) => looks(id).color).find(Boolean) ?? null
   }
@@ -220,6 +235,8 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
               className={[
                 'term-tab',
                 tab.id === active ? 'active' : '',
+                // Done or asking, and not in view: it blinks until the tab is opened.
+                (tabState(tab) === 'done' || tabState(tab) === 'question') && (tab.id !== active || hidden) ? 'blink' : '',
                 drag?.target?.kind === 'tab' && drag.target.id === tab.id ? 'drop' : '',
                 order ? (order.after ? 'insert-after' : 'insert-before') : '',
                 drag?.what === 'tab' && drag.id === tab.id ? 'dragged' : '',

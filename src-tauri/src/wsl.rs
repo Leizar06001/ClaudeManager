@@ -230,7 +230,7 @@ fn answers(port: u16) -> bool {
 }
 
 /// The distribution runs (asking doesn't start it).
-fn running(distro: &str) -> bool {
+pub fn running(distro: &str) -> bool {
     let mut list = Command::new("wsl.exe");
     list.args(["-l", "--running", "-q"]).stdin(Stdio::null()).stderr(Stdio::null());
     match crate::ssh::hidden(&mut list).output() {

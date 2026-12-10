@@ -27,8 +27,35 @@ export type Selection =
   | { kind: 'host'; hostId: string; focus?: HostFocus }
   | { kind: 'account'; hostId: string; account: string; open?: OpenWindow }
 
+/** The page shown, kept between runs (without what's only for the moment: a focus, a window to open). */
+const PAGE_KEY = 'page'
+
+function savedPage(): Selection {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PAGE_KEY) ?? 'null') as Selection | null
+    if (!saved) return { kind: 'overview' }
+    if (saved.kind === 'host' && typeof saved.hostId === 'string') return { kind: 'host', hostId: saved.hostId }
+    if (saved.kind === 'account' && typeof saved.hostId === 'string' && typeof saved.account === 'string')
+      return { kind: 'account', hostId: saved.hostId, account: saved.account }
+    if (saved.kind === 'usage' || saved.kind === 'terminals' || saved.kind === 'settings') return { kind: saved.kind }
+  } catch {
+    // Unreadable: the dashboard.
+  }
+  return { kind: 'overview' }
+}
+
 export function App() {
-  const [selection, setSelection] = useState<Selection>({ kind: 'overview' })
+  const [selection, setSelection] = useState<Selection>(savedPage)
+  useEffect(() => {
+    const { kind } = selection
+    const kept =
+      selection.kind === 'host'
+        ? { kind, hostId: selection.hostId }
+        : selection.kind === 'account'
+          ? { kind, hostId: selection.hostId, account: selection.account }
+          : { kind }
+    localStorage.setItem(PAGE_KEY, JSON.stringify(kept))
+  }, [selection])
   useEffect(() => onShow(() => setSelection({ kind: 'terminals' })), [])
   const [pairing, setPairing] = useState(false)
   const hosts = useQuery({ queryKey: ['hosts'], queryFn: api.hostsList })
@@ -65,6 +92,10 @@ export function App() {
     selection.kind === 'host' || selection.kind === 'account'
       ? hosts.data?.find((candidate) => candidate.id === selection.hostId)
       : undefined
+  // A machine shown last time that's gone since: the dashboard.
+  useEffect(() => {
+    if ((selection.kind === 'host' || selection.kind === 'account') && hosts.data && !host) setSelection({ kind: 'overview' })
+  }, [selection, hosts.data, host])
 
   return (
     <div className="app">

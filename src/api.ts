@@ -489,7 +489,9 @@ export const api = {
     columns: number,
     rows: number,
     theme: { foreground: number[]; background: number[] },
-  ) => invoke<number>('terminal_open', { hostId, attach, columns, rows, theme }),
+    /** False: a stopped WSL distribution stays stopped (an error says so). */
+    wake = true,
+  ) => invoke<number>('terminal_open', { hostId, attach, columns, rows, theme, wake }),
   terminalInput: (id: number, data: string) => invoke<void>('terminal_input', { id, data }),
   terminalResize: (id: number, columns: number, rows: number) => invoke<void>('terminal_resize', { id, columns, rows }),
   terminalScroll: (id: number, lines: number) => invoke<void>('terminal_scroll', { id, lines }),

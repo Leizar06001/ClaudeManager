@@ -511,9 +511,20 @@ pub async fn terminal_open(
     columns: u16,
     rows: u16,
     theme: crate::terminal::Theme,
+    wake: Option<bool>,
 ) -> AppResult<u64> {
     let list = list()?;
     let host = list.find(&host_id)?;
+    // A terminal put back at start doesn't start a stopped WSL distribution:
+    // that's the user's call.
+    if let (Some(distro), Some(false)) = (&host.wsl_distro, wake) {
+        if !crate::wsl::running(distro) {
+            return Err(AppError::Remote {
+                code: "wsl_stopped".into(),
+                message: format!("{distro} (WSL) est arrêtée."),
+            });
+        }
+    }
     if let Some(attach) = &attach {
         remote::terminal_attach_args(&host, attach)?;
     }

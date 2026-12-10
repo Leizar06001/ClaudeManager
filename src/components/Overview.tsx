@@ -13,7 +13,7 @@ import { Badge, ErrorText, shortPath, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
 import { HostBadges } from './HostBadges'
 import type { Selection } from '../App'
-import { openInApp } from '../terminal/store'
+import { hasTab, openInApp, useTerminals } from '../terminal/store'
 import { hasTerminal, terminalButtonLabel } from '../terminal/open'
 
 interface Row {
@@ -81,6 +81,8 @@ export function Overview({
   })
 
   useActivityVersion()
+  // Sessions with a tab open blink here too, until that tab is opened (re-read when tabs change).
+  useTerminals()
   const rows: Row[] = pairs.flatMap(({ host, account, serverTmux }, index) =>
     (sessionQueries[index]?.data ?? [])
       .filter((session) => session.remoteControl || session.remoteControlConnecting)
@@ -165,7 +167,11 @@ export function Overview({
                 return (
                   <tr
                     key={`${host.id}/${session.id}`}
-                    className={[click ? 'clickable' : '', attentionClass(host.id, session.id)].join(' ').trim() || undefined}
+                    className={
+                      [click ? 'clickable' : '', attentionClass(host.id, session.id), blinks(host.id, session.id) ? 'blink' : '']
+                        .join(' ')
+                        .trim() || undefined
+                    }
                     onClick={(event) => {
                       if (!isRowClick(event)) return
                       if (click === 'window') showWindow()
@@ -249,6 +255,12 @@ export function Overview({
   )
 }
 
+/** Done or asking, with a tab open on it: seen only when that tab is (an external terminal can't say). */
+function blinks(hostId: string, sessionId: string): boolean {
+  const shown = shownActivity(hostId, sessionId)
+  return (shown === 'done' || shown === 'question') && hasTab(hostId, sessionId)
+}
+
 function attentionClass(hostId: string, sessionId: string): string {
   const shown = shownActivity(hostId, sessionId)
   return shown === 'question' ? 'attention-ask' : shown === 'done' ? 'attention-done' : ''
@@ -262,7 +274,7 @@ function useSeenOnLeaveAll(sessions: (readonly [string, string])[]) {
     const since = Date.now()
     return () => {
       if (Date.now() - since < 2_000 || !document.hasFocus()) return
-      for (const [hostId, sessionId] of current.current) markSeen(hostId, sessionId)
+      for (const [hostId, sessionId] of current.current) if (!hasTab(hostId, sessionId)) markSeen(hostId, sessionId)
     }
   }, [])
 }

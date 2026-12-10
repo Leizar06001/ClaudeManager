@@ -81,6 +81,16 @@ try {
   await sessionRow().locator('strong').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Ouvrir un nouveau terminal' }).click()
   if ((await page.locator('.term-tab').count()) !== 2) failures.push('« Ouvrir un nouveau terminal » did not open a second tab')
+  // Claude finishes there while another page is shown: its row blinks (it has a tab), until the tab is looked at.
+  await page.locator('.nav-item', { hasText: 'Tableau de bord' }).click()
+  await page.locator('tr.blink', { hasText: 'Refactor du parser' }).waitFor({ timeout: 45_000 })
+  if (await page.locator('tr.blink', { hasText: 'Plan.md listing' }).count()) failures.push('a session without a tab blinks on the dashboard')
+  await shot('01c-dashboard-blink')
+  await page.locator('.nav-item', { hasText: 'Terminaux' }).click()
+  await page.locator('.term-tab.blink').waitFor({ state: 'detached', timeout: 5000 }).catch(() => failures.push('the tab still blinks once looked at'))
+  await page.locator('.nav-item', { hasText: 'Tableau de bord' }).click()
+  if (await page.locator('tr.blink').count()) failures.push('the dashboard row still blinks once its tab was looked at')
+  await page.locator('.nav-item', { hasText: 'Terminaux' }).click()
   while (await page.getByTitle('Fermer l’onglet').count()) await page.getByTitle('Fermer l’onglet').first().click()
   await page.locator('.nav-item', { hasText: 'Tableau de bord' }).click()
   await page.locator('.nav-item', { hasText: 'Atelier' }).locator('.badge-link', { hasText: 'màj serveur' }).click()
@@ -327,7 +337,7 @@ try {
   // Claude's activity: "Refactor du parser" is done after a few looks. No install line any more.
   if (await page.getByText('Suivi de Claude :').count()) failures.push('the account page still offers to install the follow hooks')
   await page.locator('tr', { hasText: 'Plan.md listing' }).getByText('Claude travaille').waitFor()
-  await page.locator('tr', { hasText: 'Refactor du parser' }).locator('.badge.done').waitFor({ timeout: 30_000 })
+  await page.locator('tr', { hasText: 'Refactor du parser' }).locator('.badge.done').waitFor({ timeout: 60_000 })
   await page.locator('.nav-item.sub .count.attention').first().waitFor()
   if (!(await page.title()).startsWith('(')) failures.push('no count in the window title when a session waits')
   await shot('04d-activity')
@@ -496,6 +506,17 @@ try {
   await page.getByRole('heading', { name: 'Ubuntu-22.04 (WSL)' }).waitFor()
   await page.getByText('WSL : Ubuntu-22.04').waitFor()
   await shot('09e-wsl-host')
+
+  // Closed and opened again: the page and the terminals' tabs come back, connected again.
+  await page.keyboard.press('Escape')
+  await page.locator('.nav-item', { hasText: 'vps-ovh' }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /^Terminal( SSH)?$/ }).click()
+  await page.getByTitle('Partager à droite').first().click()
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.locator('.nav-item.active', { hasText: 'Terminaux' }).waitFor({ timeout: 60_000 })
+  await page.locator('.term-pane').getByText('alex@vps-ovh:~$').first().waitFor()
+  if ((await page.locator('.term-frame').count()) !== 2) failures.push('the split terminals did not come back after a restart')
+  await shot('18-restored')
 } finally {
   await browser.close()
   vite.kill()

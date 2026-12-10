@@ -1723,3 +1723,23 @@ h1 .icon-chooser {
   min-width: 12rem;
   padding: 4px;
 }
+
+/* Claude a fini (ou attend) dans un onglet pas regardé : ça clignote jusqu'à ce qu'on l'ouvre. */
+@keyframes attention-blink {
+  50% {
+    background: var(--warn-bg);
+  }
+}
+.term-tab.blink {
+  animation: attention-blink 1.1s ease-in-out infinite;
+}
+.table tr.blink td {
+  animation: attention-blink 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .term-tab.blink,
+  .table tr.blink td {
+    animation: none;
+    background: var(--warn-bg);
+  }
+}

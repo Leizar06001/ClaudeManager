@@ -1,10 +1,21 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import { api, errorMessage, type TermRun } from '../api'
+import { api, errorMessage, isWslStopped, type TermRun } from '../api'
 import { color256 } from '../ansi'
 import { pieces } from '../terminal/cells'
 import { keyBytes, pasteBytes, wheelBytes } from '../terminal/keys'
-import { closePane, detach, setFontSize, split, updatePane, useFontSize, useFrame, zoom, type PaneInfo } from '../terminal/store'
+import {
+  closePane,
+  detach,
+  listenOnce,
+  setFontSize,
+  split,
+  updatePane,
+  useFontSize,
+  useFrame,
+  zoom,
+  type PaneInfo,
+} from '../terminal/store'
 import { readClipboard, useContextMenu, writeClipboard } from './ContextMenu'
 
 const FONT = "'Cascadia Mono', Consolas, 'DejaVu Sans Mono', Menlo, monospace"
@@ -116,10 +127,12 @@ export function TerminalPane({
       foreground: rgbOf(style.getPropertyValue('--term-text').trim() || '#e5e5e5'),
       background: rgbOf(style.getPropertyValue('--term-bg').trim() || '#111111'),
     }
+    // A tab put back at start hasn't listened yet.
+    listenOnce()
     api
-      .terminalOpen(info.hostId, info.attach, size.columns, size.rows, theme)
+      .terminalOpen(info.hostId, info.attach, size.columns, size.rows, theme, !info.restored)
       .then((termId) => updatePane(info.id, { termId }))
-      .catch((error: unknown) => updatePane(info.id, { error: errorMessage(error) }))
+      .catch((error: unknown) => updatePane(info.id, { error: errorMessage(error), wslStopped: isWslStopped(error) }))
       .finally(() => opening.delete(info.id))
   }, [size, info.id, info.termId, info.hostId, info.attach, info.error])
 
@@ -144,6 +157,20 @@ export function TerminalPane({
   async function paste() {
     const text = await readClipboard()
     if (text) send(pasteBytes(text, frame?.bracketedPaste ?? false))
+  }
+
+  // A tab put back at start on a stopped WSL distribution: started on request, then it connects.
+  const [starting, setStarting] = useState(false)
+  async function startWsl() {
+    setStarting(true)
+    try {
+      await api.wslStart(info.hostId)
+      updatePane(info.id, { error: null, wslStopped: false, restored: false })
+    } catch (error) {
+      updatePane(info.id, { error: errorMessage(error), wslStopped: false })
+    } finally {
+      setStarting(false)
+    }
   }
 
   function external() {
@@ -267,7 +294,17 @@ export function TerminalPane({
       onMouseDown={onFocus}
       onFocus={onFocus}
     >
-      {info.error && <p className="term-note error">{info.error}</p>}
+      {info.error &&
+        (info.wslStopped ? (
+          <p className="term-note">
+            {info.error} L’app ne la démarre pas toute seule.{' '}
+            <button type="button" className="primary" disabled={starting} onClick={() => void startWsl()}>
+              {starting ? 'Démarrage…' : 'Démarrer'}
+            </button>
+          </p>
+        ) : (
+          <p className="term-note error">{info.error}</p>
+        ))}
       {!info.error && !frame && <p className="term-note muted">Connexion…</p>}
       {frame && (
         <div className="term-screen">

@@ -13,7 +13,7 @@ import { Badge, ErrorText, formatBytes, shortPath, timeAgo, useAction } from './
 import { useFavorites } from '../favorites'
 import { useRefreshInterval, useSettings } from '../settings'
 import { ask, askText } from '../dialogs'
-import { openInApp } from '../terminal/store'
+import { hasTab, openInApp } from '../terminal/store'
 import { hasTerminal, terminalButtonLabel, type TerminalWhere } from '../terminal/open'
 
 export function sessionTitle(session: RemoteSession): string {
@@ -350,7 +350,8 @@ export function useSeenOnLeave(hostId: string, sessionIds: string[]) {
   useEffect(() => {
     const since = Date.now()
     return () => {
-      if (Date.now() - since >= 2_000 && document.hasFocus()) markSeen(hostId, ids.current)
+      // A session with a tab open is seen when that tab is.
+      if (Date.now() - since >= 2_000 && document.hasFocus()) markSeen(hostId, ids.current.filter((id) => !hasTab(hostId, id)))
     }
   }, [hostId])
 }
