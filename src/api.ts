@@ -31,8 +31,20 @@ export type SshAccess =
   | { status: 'ready' }
   | { status: 'asksPassword' }
   | { status: 'keyRefused' }
+  | { status: 'keyLocked' }
   | { status: 'hostKeyChanged' }
   | { status: 'unreachable'; detail: string }
+
+/** A key's passphrase, and whether the system's ssh-agent holds it unlocked. */
+export interface KeyLock {
+  path: string
+  encrypted: boolean
+  /** `stopped`: Windows' OpenSSH Authentication Agent service; `missing`: no agent in this session. */
+  agent: 'running' | 'stopped' | 'missing'
+  unlocked: boolean
+  /** When the app locks it again, unix seconds. */
+  until: number | null
+}
 
 export interface Settings {
   theme: 'system' | 'light' | 'dark'
@@ -333,6 +345,10 @@ export const api = {
   hostSetSshKey: (hostId: string, key: string | null) => invoke<RemoteHost>('host_set_ssh_key', { hostId, key }),
   sshProbe: (hostId: string) => invoke<SshAccess>('ssh_probe', { hostId }),
   sshInstallKey: (hostId: string) => invoke<void>('ssh_install_key', { hostId }),
+  sshKeyState: (path: string) => invoke<KeyLock>('ssh_key_state', { path }),
+  sshKeyUnlock: (path: string, minutes: number) => invoke<void>('ssh_key_unlock', { path, minutes }),
+  sshKeyLock: (path: string) => invoke<void>('ssh_key_lock', { path }),
+  sshKeySetPassphrase: (path: string) => invoke<void>('ssh_key_set_passphrase', { path }),
   settingsGet: () => invoke<Settings>('settings_get'),
   settingsSet: (settings: Settings) => invoke<Settings>('settings_set', { settings }),
   claudeSettingsGet: (hostId: string) => invoke<Record<string, ClaudeSettings>>('claude_settings_get', { hostId }),

@@ -11,7 +11,7 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::error::{AppError, AppResult};
-use crate::{claude_config, settings, ssh, tailscale, usage};
+use crate::{claude_config, settings, ssh, ssh_agent, tailscale, usage};
 use crate::remote::{self, hosts::HostList, hosts::RemoteHost, secrets, PairingPreview};
 
 fn list() -> AppResult<HostList> {
@@ -322,6 +322,34 @@ pub fn host_set_ssh_key(host_id: String, key: Option<String>) -> AppResult<Remot
     list()?.update(&host_id, |host| host.ssh_key = key)
 }
 
+/// Whether a key has a passphrase, and whether the agent holds it.
+#[tauri::command]
+pub async fn ssh_key_state(path: String) -> AppResult<ssh_agent::KeyLock> {
+    tauri::async_runtime::spawn_blocking(move || ssh_agent::state(&path))
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
+}
+
+/// Opens a console where ssh-add asks the key's passphrase, to hold it for `minutes`.
+#[tauri::command]
+pub fn ssh_key_unlock(path: String, minutes: u32) -> AppResult<()> {
+    ssh_agent::unlock(&path, minutes)
+}
+
+/// Takes the key out of the agent now.
+#[tauri::command]
+pub async fn ssh_key_lock(path: String) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || ssh_agent::lock(&path))
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
+}
+
+/// Opens a console where ssh-keygen sets the key's passphrase.
+#[tauri::command]
+pub fn ssh_key_set_passphrase(path: String) -> AppResult<()> {
+    ssh_agent::set_passphrase(&path)
+}
+
 /// Whether ssh gets into the host without a password.
 #[tauri::command]
 pub async fn ssh_probe(host_id: String) -> AppResult<ssh::SshAccess> {
@@ -360,17 +388,23 @@ async fn run_remote(list: &HostList, host_id: &str, remote_command: String, scri
     let user = ssh_user(list, &host).await;
     let settings = settings::load()?;
     let output = tauri::async_runtime::spawn_blocking(move || {
-        ssh::run_batch(&host, user.as_deref(), &settings, &remote_command, script)
+        let output = ssh::run_batch(&host, user.as_deref(), &settings, &remote_command, script);
+        let locked = matches!(&output, Ok(output) if !output.status.success()) && ssh::key_locked(&host, &settings);
+        output.map(|output| (output, locked))
     })
     .await
     .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
+    let (output, locked) = output;
     if output.status.success() {
         return Ok(output.stdout);
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let message = match (output.status.code(), ssh::access(false, &stderr)) {
         (Some(127), _) => "python3 n'est pas installé sur la machine".to_owned(),
-        (_, ssh::SshAccess::AsksPassword | ssh::SshAccess::KeyRefused) => {
+        (_, ssh::SshAccess::AsksPassword | ssh::SshAccess::KeyRefused) if locked => {
+            "La clé SSH est verrouillée : déverrouille-la depuis la page de la machine (Accès SSH)".to_owned()
+        }
+        (_, ssh::SshAccess::AsksPassword | ssh::SshAccess::KeyRefused | ssh::SshAccess::KeyLocked) => {
             "Il faut un accès SSH par clé : installe la clé depuis la page de la machine".to_owned()
         }
         (_, ssh::SshAccess::HostKeyChanged) => "La clé SSH de la machine a changé".to_owned(),

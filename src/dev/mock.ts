@@ -37,6 +37,11 @@ const hosts: RemoteHost[] = [
   },
 ]
 
+// What ssh_key_state answers, by key: id_ed25519 has a passphrase.
+const keyLocks: Record<string, { encrypted?: boolean; unlocked?: boolean; until?: number | null }> = {
+  'C:\\Users\\Alex\\.ssh\\id_ed25519': { encrypted: true, unlocked: false },
+}
+
 const accounts: Record<string, RemoteAccount[]> = {
   h1: [
     {
@@ -319,6 +324,11 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       if (windowsGone.has(args.windowId as string))
         throw { kind: 'Remote', code: 'window_gone', message: 'That window has closed.' }
       return claudeScreen()
+    case 'host_set_ssh_key': {
+      const host = hosts.find((candidate) => candidate.id === args.hostId)!
+      host.sshKey = (args.key as string | null) ?? null
+      return host
+    }
     case 'host_set_ssh_user': {
       const host = hosts.find((candidate) => candidate.id === args.hostId)!
       host.sshUser = (args.user as string | null) ?? null
@@ -330,7 +340,19 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         { path: 'C:\\Users\\Alex\\.ssh\\id_rsa', kind: 'ssh-rsa', comment: '' },
       ]
     case 'ssh_probe':
-      return args.hostId === 'h1' ? { status: 'asksPassword' } : { status: 'unreachable', detail: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      if (args.hostId !== 'h1') return { status: 'unreachable', detail: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      return hosts[0].sshKey && keyLocks[hosts[0].sshKey]?.encrypted && !keyLocks[hosts[0].sshKey].unlocked ? { status: 'keyLocked' } : { status: 'asksPassword' }
+    case 'ssh_key_state':
+      return { path: args.path, encrypted: false, agent: 'running', unlocked: false, until: null, ...keyLocks[args.path as string] }
+    case 'ssh_key_unlock':
+      keyLocks[args.path as string] = { ...keyLocks[args.path as string], unlocked: true, until: Math.floor(Date.now() / 1000) + (args.minutes as number) * 60 }
+      return null
+    case 'ssh_key_lock':
+      keyLocks[args.path as string] = { ...keyLocks[args.path as string], unlocked: false, until: null }
+      return null
+    case 'ssh_key_set_passphrase':
+      keyLocks[args.path as string] = { ...keyLocks[args.path as string], encrypted: true }
+      return null
     case 'host_usage': {
       if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'usage', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
       const hours: [string, string, number, number, number, number, number][] = []

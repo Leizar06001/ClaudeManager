@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api, errorMessage, type RemoteHost, type SshAccess, userFromHome } from '../api'
 import { useSettings } from '../settings'
@@ -16,6 +16,8 @@ function describe(access: SshAccess): { tone: 'ok' | 'warn' | 'muted'; text: str
       return { tone: 'warn', text: 'Demande un mot de passe : la clé n’est pas installée sur la machine' }
     case 'keyRefused':
       return { tone: 'warn', text: 'La machine refuse cette clé et n’accepte pas de mot de passe' }
+    case 'keyLocked':
+      return { tone: 'warn', text: 'La clé est verrouillée : déverrouille-la ci-dessus' }
     case 'hostKeyChanged':
       return { tone: 'warn', text: 'La clé de la machine a changé depuis la dernière connexion (réinstallée ?)' }
     case 'unreachable':
@@ -137,12 +139,21 @@ export function SshCard({ host, home }: { host: RemoteHost; home: string | undef
           )}
         </dd>
 
+        {effectiveKey && (
+          <>
+            <dt>Phrase de passe</dt>
+            <dd>
+              <Passphrase path={effectiveKey} onChange={() => void probe.refetch()} />
+            </dd>
+          </>
+        )}
+
         <dt>État</dt>
         <dd>
           {probe.isLoading && <span className="muted">Vérification…</span>}
           {probe.isError && <span className="error">{errorMessage(probe.error)}</span>}
           {status && <Badge tone={status.tone}>{status.text}</Badge>}
-          {probe.data && probe.data.status !== 'ready' && probe.data.status !== 'unreachable' && (
+          {probe.data && probe.data.status !== 'ready' && probe.data.status !== 'unreachable' && probe.data.status !== 'keyLocked' && (
             <div className="ssh-install">
               <button type="button" className="primary" onClick={install} disabled={action.busy !== null || keyList.length === 0}>
                 Installer la clé sur la machine
@@ -161,5 +172,140 @@ export function SshCard({ host, home }: { host: RemoteHost; home: string | undef
       </dl>
       <ErrorText error={action.error} />
     </section>
+  )
+}
+
+const WINDOWS = typeof navigator !== 'undefined' && /Win/.test(navigator.platform)
+const START_AGENT = 'Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent'
+const DURATIONS = [
+  { minutes: 60, label: '1 h' },
+  { minutes: 240, label: '4 h' },
+  { minutes: 480, label: '8 h' },
+]
+
+/** The key's passphrase: unlocking it for a while in the system's ssh-agent, or giving it one. */
+function Passphrase({ path, onChange }: { path: string; onChange: () => void }) {
+  const [watchUntil, setWatchUntil] = useState(0)
+  const [minutes, setMinutes] = useState(240)
+  const action = useAction()
+  const state = useQuery({
+    queryKey: ['sshKeyState', path],
+    queryFn: () => api.sshKeyState(path),
+    // While a console asks the passphrase: until it's done.
+    refetchInterval: () => (Date.now() < watchUntil ? 3_000 : 60_000),
+  })
+  const key = state.data
+  const seen = useRef<string | null>(null)
+  useEffect(() => {
+    if (!key) return
+    const now = `${key.encrypted}:${key.unlocked}`
+    if (seen.current !== null && seen.current !== now) {
+      setWatchUntil(0)
+      onChange()
+    }
+    seen.current = now
+  }, [key, onChange])
+
+  async function inConsole(run: () => Promise<void>) {
+    const done = await action.run('console', () => run().then(() => true))
+    if (done) setWatchUntil(Date.now() + WATCH_FOR)
+  }
+
+  async function lock() {
+    await action.run('lock', () => api.sshKeyLock(path))
+    await state.refetch()
+  }
+
+  if (state.isLoading) return <span className="muted">Vérification…</span>
+  if (state.isError) return <span className="error">{errorMessage(state.error)}</span>
+  if (!key) return null
+  const waiting = Date.now() < watchUntil
+
+  if (!key.encrypted)
+    return (
+      <>
+        <span className="muted">Aucune : quiconque copie la clé peut s’en servir.</span>{' '}
+        <button type="button" className="link" onClick={() => inConsole(() => api.sshKeySetPassphrase(path))} disabled={action.busy !== null}>
+          ajouter une phrase de passe
+        </button>
+        {waiting && <div className="small muted">Une console demande la nouvelle phrase de passe…</div>}
+        <ErrorText error={action.error} />
+      </>
+    )
+
+  if (key.agent === 'stopped')
+    return (
+      <div className="small">
+        <Badge tone="warn">L’agent SSH de Windows est arrêté</Badge>
+        <p className="muted">
+          Il garde la clé déverrouillée pour l’app. Pour le démarrer, dans un PowerShell lancé en administrateur :
+        </p>
+        <span className="inline-form">
+          <code className="wrap">{START_AGENT}</code>
+          <button type="button" onClick={() => void navigator.clipboard.writeText(START_AGENT).catch(() => {})}>
+            Copier
+          </button>
+          <button type="button" onClick={() => void state.refetch()}>
+            Vérifier
+          </button>
+        </span>
+      </div>
+    )
+
+  if (key.agent === 'missing')
+    return (
+      <span className="small muted">
+        Aucun agent SSH dans cette session (<code>SSH_AUTH_SOCK</code>) : lance l’app depuis une session qui en a un pour
+        qu’elle puisse se servir de cette clé.
+      </span>
+    )
+
+  if (key.unlocked)
+    return (
+      <>
+        <Badge tone="ok">
+          Déverrouillée
+          {key.until ? ` jusqu’à ${new Date(key.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+        </Badge>{' '}
+        <button type="button" onClick={lock} disabled={action.busy !== null}>
+          Verrouiller
+        </button>
+        {WINDOWS && (
+          <div className="small muted">
+            L’agent de Windows garde les clés même après un redémarrage : l’app retire celle-ci à l’heure dite, ou à son
+            prochain démarrage.
+          </div>
+        )}
+        <ErrorText error={action.error} />
+      </>
+    )
+
+  return (
+    <>
+      <span className="inline-form">
+        <Badge tone="warn">Verrouillée</Badge>
+        <select value={minutes} onChange={(event) => setMinutes(Number(event.target.value))} aria-label="Durée">
+          {DURATIONS.map((duration) => (
+            <option key={duration.minutes} value={duration.minutes}>
+              pour {duration.label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => inConsole(() => api.sshKeyUnlock(path, minutes))}
+          disabled={action.busy !== null}
+        >
+          Déverrouiller
+        </button>
+      </span>
+      <div className="small muted">
+        {waiting
+          ? 'Une console demande la phrase de passe…'
+          : 'Une console demande la phrase de passe ; l’agent SSH du système garde la clé le temps choisi. L’app ne voit jamais la phrase.'}
+      </div>
+      <ErrorText error={action.error} />
+    </>
   )
 }

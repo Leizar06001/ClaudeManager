@@ -5,6 +5,7 @@ mod paths;
 mod remote;
 mod settings;
 mod ssh;
+mod ssh_agent;
 mod tailscale;
 mod usage;
 
@@ -16,6 +17,15 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .setup(|_| {
+            // Keys unlocked for a while are locked again when their time is
+            // up, also when nothing uses SSH meanwhile.
+            std::thread::spawn(|| loop {
+                ssh_agent::lock_expired();
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::hosts_list,
             commands::pairing_preview,
@@ -57,6 +67,10 @@ pub fn run() {
             commands::host_set_ssh_key,
             commands::ssh_probe,
             commands::ssh_install_key,
+            commands::ssh_key_state,
+            commands::ssh_key_unlock,
+            commands::ssh_key_lock,
+            commands::ssh_key_set_passphrase,
             commands::settings_get,
             commands::settings_set,
             commands::open_data_folder,

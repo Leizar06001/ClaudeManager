@@ -37,6 +37,8 @@ pub enum SshAccess {
     AsksPassword,
     /// The host takes keys only, and none of ours.
     KeyRefused,
+    /// The key has a passphrase and the agent doesn't hold it: unlock it.
+    KeyLocked,
     /// The host's key changed since last time: maybe reinstalled, maybe not
     /// the same machine.
     HostKeyChanged,
@@ -100,7 +102,7 @@ pub fn list_keys() -> AppResult<Vec<SshKey>> {
 }
 
 /// A key file path that is safe to write, quoted, on a cmd line, and exists.
-fn key_path_ok(path: &str) -> AppResult<&str> {
+pub(crate) fn key_path_ok(path: &str) -> AppResult<&str> {
     let plain = !path.is_empty()
         && path.len() < 260
         && !path.chars().any(|c| matches!(c, '"' | '\'' | '%' | '!' | '^' | '&' | '|' | '<' | '>') || c.is_control());
@@ -184,7 +186,7 @@ fn base_options(key: Option<&str>, settings: &Settings) -> Vec<String> {
 }
 
 /// Without a console window of its own (Windows).
-fn hidden(command: &mut Command) -> &mut Command {
+pub(crate) fn hidden(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -197,6 +199,9 @@ fn hidden(command: &mut Command) -> &mut Command {
 /// Try to get in without asking anything (`BatchMode`).
 pub fn probe(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppResult<SshAccess> {
     let key = key_for(host, settings)?;
+    if key.as_deref().is_some_and(crate::ssh_agent::locked) {
+        return Ok(SshAccess::KeyLocked);
+    }
     let mut command = Command::new("ssh");
     command
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=6"])
@@ -218,6 +223,7 @@ pub fn run_batch(
     input: &[u8],
 ) -> AppResult<std::process::Output> {
     use std::io::Write;
+    crate::ssh_agent::lock_expired();
     let key = key_for(host, settings)?;
     let mut command = Command::new("ssh");
     command
@@ -234,6 +240,14 @@ pub fn run_batch(
         stdin.write_all(input)?;
     }
     Ok(child.wait_with_output()?)
+}
+
+/// Whether the host's key has a passphrase the agent doesn't hold.
+pub fn key_locked(host: &RemoteHost, settings: &Settings) -> bool {
+    key_for(host, settings)
+        .ok()
+        .flatten()
+        .is_some_and(|key| crate::ssh_agent::locked(&key))
 }
 
 /// Pure: what a `BatchMode` attempt says about getting in.
@@ -316,8 +330,16 @@ pub fn open_attach(host: &RemoteHost, user: Option<&str>, attach: &str, settings
 /// `ssh <words> "<remote>"` in a new console that stays open on what ssh
 /// said when it fails.
 fn open_console(words: &[String], remote: &str) -> AppResult<()> {
-    if remote.contains('"') {
-        return Err(AppError::Validation("unexpected quote in a remote command".into()));
+    let mut all = words.to_vec();
+    all.push(remote.to_owned());
+    open_console_running("ssh", &all)
+}
+
+/// `<program> <words>` (one of OpenSSH's) in a new console that stays open
+/// on what it said when it fails.
+pub(crate) fn open_console_running(program: &str, words: &[String]) -> AppResult<()> {
+    if words.iter().any(|word| word.contains('"')) {
+        return Err(AppError::Validation("unexpected quote in a command".into()));
     }
     #[cfg(windows)]
     let mut command = {
@@ -326,7 +348,7 @@ fn open_console(words: &[String], remote: &str) -> AppResult<()> {
         // Each word is plain (checked above); a key path may have spaces,
         // so every word is quoted.
         let quoted: Vec<String> = words.iter().map(|word| format!("\"{word}\"")).collect();
-        let line = format!("/c ssh {} \"{remote}\" || pause", quoted.join(" "));
+        let line = format!("/c {program} {} || pause", quoted.join(" "));
         let mut command = Command::new("cmd");
         command.raw_arg(line).creation_flags(CREATE_NEW_CONSOLE);
         command
@@ -335,22 +357,22 @@ fn open_console(words: &[String], remote: &str) -> AppResult<()> {
     return command
         .spawn()
         .map(|_| ())
-        .map_err(|err| AppError::Io(std::io::Error::other(format!("could not start ssh ({err}). Is OpenSSH installed?"))));
+        .map_err(|err| AppError::Io(std::io::Error::other(format!("could not start {program} ({err}). Is OpenSSH installed?"))));
     #[cfg(not(windows))]
     {
-        let line = shell_line(words, remote);
+        let line = shell_line(program, words);
         // Keep the window open on what ssh said when it fails.
         let script = format!("{line} || {{ echo; echo 'Entrée pour fermer'; read -r _; }}");
         open_terminal_running(&script)
     }
 }
 
-/// `ssh 'word' … 'remote'`, each word quoted for a POSIX shell.
+/// `program 'word' …`, each word quoted for a POSIX shell.
 #[cfg_attr(windows, allow(dead_code))]
-fn shell_line(words: &[String], remote: &str) -> String {
+fn shell_line(program: &str, words: &[String]) -> String {
     let quote = |word: &str| format!("'{}'", word.replace('\'', "'\\''"));
-    let mut line = String::from("ssh");
-    for word in words.iter().map(String::as_str).chain([remote]) {
+    let mut line = String::from(program);
+    for word in words.iter().map(String::as_str) {
         line.push(' ');
         line.push_str(&quote(word));
     }
@@ -436,7 +458,7 @@ mod tests {
 
     #[test]
     fn quotes_every_word_for_the_shell() {
-        let line = shell_line(&["-t".into(), "--".into(), "me@h".into()], "echo 'a' && b");
+        let line = shell_line("ssh", &["-t".into(), "--".into(), "me@h".into(), "echo 'a' && b".into()]);
         assert_eq!(line, "ssh '-t' '--' 'me@h' 'echo '\\''a'\\'' && b'");
     }
 
