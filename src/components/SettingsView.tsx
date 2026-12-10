@@ -216,11 +216,11 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
       <section className="card">
         <h3>Suivi de Claude et notifications</h3>
         <Row
-          label="Suivi de l’activité de Claude"
-          help="Sans lui, l’app ne sait pas quand Claude a fini ou pose une question : le serveur ne le dit pas. Un petit hook, installé par SSH dans chaque compte, le lui dit. Tes autres hooks sont conservés. Les sessions déjà ouvertes en profitent à leur prochain redémarrage."
+          label="Suivre aussi les sessions lancées à la main"
+          help="Les sessions lancées depuis l’app sont suivies d’office (serveur 0.11.0-cm.4 ou plus récent) : l’app sait quand Claude a fini ou pose une question. Pour celles que tu lances toi-même dans un terminal de la machine, ou avec un serveur plus ancien, un petit hook dans chaque compte le dit. Tes autres hooks sont conservés ; les sessions déjà ouvertes en profitent à leur prochain redémarrage."
         >
           <span className="inline-form">
-            <button type="button" className="primary" onClick={() => hooksAll(true)} disabled={hooksBusy || hosts.length === 0}>
+            <button type="button" onClick={() => hooksAll(true)} disabled={hooksBusy || hosts.length === 0}>
               {hooksBusy ? 'Installation…' : 'Installer sur tous les comptes'}
             </button>
             <button type="button" onClick={() => hooksAll(false)} disabled={hooksBusy || hosts.length === 0}>
