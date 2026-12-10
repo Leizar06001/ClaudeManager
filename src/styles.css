@@ -1266,6 +1266,8 @@ kbd {
   padding: 0.4rem 0.5rem 0;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
   flex: none;
 }
 .term-tab {

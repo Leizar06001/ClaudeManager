@@ -133,7 +133,12 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
             <X size={14} />
           </button>
         </div>
-        <TerminalPane info={info} focused={tab.focused === node.id && tab.id === active && !hidden} onFocus={() => focus(node.id)} />
+        <TerminalPane
+          info={info}
+          focused={tab.focused === node.id && tab.id === active && !hidden}
+          inSplit={tab.root.kind === 'split'}
+          onFocus={() => focus(node.id)}
+        />
         {target && <div className={`term-drop ${target}`} />}
       </div>
     )
@@ -151,7 +156,13 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
               tab.id === active ? 'active' : '',
               drag?.target?.kind === 'tab' && drag.target.id === tab.id ? 'drop' : '',
             ].join(' ')}
-            onMouseDown={() => activate(tab.id)}
+            onMouseDown={(event) => {
+              // The middle button closes (and mustn't start the browser's autoscroll).
+              if (event.button === 1) event.preventDefault()
+              else if (event.button === 0) activate(tab.id)
+            }}
+            onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
+            title="Clic milieu : fermer"
           >
             <span className="ellipsis">{tabTitle(tab, all)}</span>
             <button type="button" className="ghost icon" title="Fermer l’onglet" onClick={() => closeTab(tab.id)}>

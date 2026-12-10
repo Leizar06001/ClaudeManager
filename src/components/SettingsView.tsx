@@ -147,10 +147,10 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
             ))}
           </div>
         </Row>
-        <Row label="Clic sur une session" help="Ce que fait un clic sur une ligne de session, aussi dans Remote Control. Une session lancée à la main s’ouvre toujours en SSH.">
+        <Row label="Clic sur une session" help="Ce que fait un clic sur une ligne de session, aussi dans Remote Control. Une session lancée à la main s’ouvre toujours dans un terminal.">
           <select value={settings.sessionClick} onChange={(e) => set({ sessionClick: e.target.value as Settings['sessionClick'] })}>
             <option value="window">Afficher la fenêtre</option>
-            <option value="ssh">Ouvrir en SSH</option>
+            <option value="ssh">Ouvrir dans un terminal</option>
             <option value="none">Rien</option>
           </select>
         </Row>
@@ -229,7 +229,7 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
           </span>
         </Row>
         {hooksResult && <p className={hooksResult.errors ? 'callout warn' : 'small muted'}>{hooksResult.text}</p>}
-        <Row label="Sur les nouveaux comptes" help="L’installer dans les comptes créés depuis l’app.">
+        <Row label="Sur les nouveaux comptes et machines" help="L’installer dans les comptes créés depuis l’app, et dans tous les comptes d’une machine qu’on vient d’appairer.">
           <input
             type="checkbox"
             className="toggle"

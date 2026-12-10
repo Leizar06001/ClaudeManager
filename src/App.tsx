@@ -17,6 +17,7 @@ import { DialogHost } from './dialogs'
 import type { HostFocus } from './serverVersion'
 import { TerminalsPage } from './components/TerminalsPage'
 import { onShow } from './terminal/store'
+import { useSettings } from './settings'
 
 export type Selection =
   | { kind: 'overview' }
@@ -28,6 +29,7 @@ export type Selection =
 
 export function App() {
   const [selection, setSelection] = useState<Selection>({ kind: 'overview' })
+  const { settings } = useSettings()
   useEffect(() => onShow(() => setSelection({ kind: 'terminals' })), [])
   const [pairing, setPairing] = useState(false)
   const hosts = useQuery({ queryKey: ['hosts'], queryFn: api.hostsList })
@@ -118,6 +120,12 @@ export function App() {
           onPaired={(paired) => {
             setPairing(false)
             setSelection({ kind: 'host', hostId: paired.id })
+            // Sessions started by hand on it are followed too (the app's are, by the server).
+            if (settings.activityHooks)
+              void api
+                .claudeHooksSet({ hostId: paired.id, accounts: null, enabled: true })
+                .then(() => queryClient.invalidateQueries({ queryKey: ['claudeSettings', paired.id] }))
+                .catch(() => {})
           }}
         />
       )}

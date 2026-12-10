@@ -3,19 +3,26 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errorMessage, type TermRun } from '../api'
 import { color256 } from '../ansi'
 import { keyBytes, pasteBytes, wheelBytes } from '../terminal/keys'
-import { updatePane, useFrame, type PaneInfo } from '../terminal/store'
-import { readClipboard, writeClipboard } from './ContextMenu'
+import { closePane, detach, setFontSize, split, updatePane, useFontSize, useFrame, zoom, type PaneInfo } from '../terminal/store'
+import { readClipboard, useContextMenu, writeClipboard } from './ContextMenu'
 
 const FONT = "'Cascadia Mono', Consolas, 'DejaVu Sans Mono', Menlo, monospace"
-const FONT_SIZE = 13
-const LINE_HEIGHT = Math.round(FONT_SIZE * 1.3)
 
 /** Width of one character of the terminal font. */
-function charWidth(): number {
+function charWidth(size: number): number {
   const context = document.createElement('canvas').getContext('2d')
-  if (!context) return FONT_SIZE * 0.6
-  context.font = `${FONT_SIZE}px ${FONT}`
+  if (!context) return size * 0.6
+  context.font = `${size}px ${FONT}`
   return context.measureText('M'.repeat(20)).width / 20
+}
+
+/** Ctrl with + − 0, as in VS Code: the font size (not sent to the program). */
+function zoomKey(event: React.KeyboardEvent): number | 'reset' | null {
+  if (!event.ctrlKey || event.altKey || event.metaKey) return null
+  if (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd') return 1
+  if (event.key === '-' || event.code === 'NumpadSubtract') return -1
+  if (event.code === 'Digit0' || event.code === 'Numpad0') return 'reset'
+  return null
 }
 
 /** A CSS color as [r, g, b] (the engine answers programs that ask). */
@@ -56,10 +63,24 @@ const opening = new Set<string>()
  * One terminal of the app: draws the engine's frames, sends keys, paste and
  * the wheel, and keeps the engine's size to the space it's given.
  */
-export function TerminalPane({ info, focused, onFocus }: { info: PaneInfo; focused: boolean; onFocus: () => void }) {
+export function TerminalPane({
+  info,
+  focused,
+  inSplit,
+  onFocus,
+}: {
+  info: PaneInfo
+  focused: boolean
+  /** It shares its tab: it can go to one of its own. */
+  inSplit: boolean
+  onFocus: () => void
+}) {
   const box = useRef<HTMLDivElement>(null)
   const frame = useFrame(info.termId)
-  const width = useMemo(charWidth, [])
+  const menu = useContextMenu()
+  const fontSize = useFontSize()
+  const LINE_HEIGHT = Math.round(fontSize * 1.3)
+  const width = useMemo(() => charWidth(fontSize), [fontSize])
   const [size, setSize] = useState<{ columns: number; rows: number } | null>(null)
 
   // The space given, in cells; nothing while hidden (another tab).
@@ -78,7 +99,7 @@ export function TerminalPane({ info, focused, onFocus }: { info: PaneInfo; focus
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [width])
+  }, [width, LINE_HEIGHT])
 
   // Start the engine at the first size, then follow the size.
   useEffect(() => {
@@ -119,7 +140,49 @@ export function TerminalPane({ info, focused, onFocus }: { info: PaneInfo; focus
     if (text) send(pasteBytes(text, frame?.bracketedPaste ?? false))
   }
 
+  function external() {
+    void (info.attach ? api.openTerminal(info.hostId, info.attach) : api.openShell(info.hostId)).catch((error: unknown) =>
+      updatePane(info.id, { error: errorMessage(error) }),
+    )
+  }
+
+  function selectAll() {
+    const screen = box.current?.querySelector('.term-screen')
+    if (!screen) return
+    const range = document.createRange()
+    range.selectNodeContents(screen)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+  }
+
+  function onContextMenu(event: React.MouseEvent) {
+    const selected = window.getSelection()?.toString() ?? ''
+    menu.open(event, [
+      { label: 'Copier', onClick: () => void writeClipboard(selected), disabled: !selected },
+      { label: 'Coller', onClick: () => void paste(), disabled: info.termId === null },
+      { label: 'Tout sélectionner', onClick: selectAll },
+      'separator',
+      { label: 'Partager à droite', onClick: () => split(info.id, 'right') },
+      { label: 'Partager en bas', onClick: () => split(info.id, 'bottom') },
+      inSplit ? { label: 'Dans un onglet à part', onClick: () => detach(info.id) } : null,
+      'separator',
+      { label: 'Police plus grande (Ctrl +)', onClick: () => zoom(1) },
+      { label: 'Police plus petite (Ctrl −)', onClick: () => zoom(-1) },
+      { label: 'Taille normale (Ctrl 0)', onClick: () => setFontSize(null) },
+      'separator',
+      { label: 'Ouvrir dans un terminal externe', onClick: external },
+      { label: 'Fermer', onClick: () => closePane(info.id), danger: true },
+    ])
+  }
+
   function onKeyDown(event: React.KeyboardEvent) {
+    const zoomed = zoomKey(event)
+    if (zoomed !== null) {
+      event.preventDefault()
+      if (zoomed === 'reset') setFontSize(null)
+      else zoom(zoomed)
+      return
+    }
     const selected = window.getSelection()?.toString() ?? ''
     const ctrlShift = event.ctrlKey && event.shiftKey && !event.altKey
     if ((ctrlShift && event.code === 'KeyC') || (event.ctrlKey && !event.shiftKey && event.key === 'c' && selected)) {
@@ -161,6 +224,10 @@ export function TerminalPane({ info, focused, onFocus }: { info: PaneInfo; focus
   }
 
   function onWheel(event: React.WheelEvent) {
+    if (event.ctrlKey) {
+      zoom(event.deltaY < 0 ? 1 : -1)
+      return
+    }
     if (info.termId === null || !frame) return
     const up = event.deltaY < 0
     const lines = Math.max(1, Math.round(Math.abs(event.deltaY) / 40))
@@ -182,7 +249,7 @@ export function TerminalPane({ info, focused, onFocus }: { info: PaneInfo; focus
       ref={box}
       className={focused ? 'term-pane focused' : 'term-pane'}
       tabIndex={0}
-      style={{ font: `${FONT_SIZE}px/${LINE_HEIGHT}px ${FONT}` }}
+      style={{ font: `${fontSize}px/${LINE_HEIGHT}px ${FONT}` }}
       onKeyDown={onKeyDown}
       onPaste={(event) => {
         event.preventDefault()
@@ -190,6 +257,7 @@ export function TerminalPane({ info, focused, onFocus }: { info: PaneInfo; focus
         if (text) send(pasteBytes(text, frame?.bracketedPaste ?? false))
       }}
       onWheel={onWheel}
+      onContextMenu={onContextMenu}
       onMouseDown={onFocus}
       onFocus={onFocus}
     >

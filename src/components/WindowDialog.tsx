@@ -153,7 +153,7 @@ export function WindowDialog({
         )}
         <span className="grow" />
         <button type="button" className="link" onClick={terminal}>
-          Ouvrir en SSH
+          Ouvrir dans un terminal
         </button>
       </div>
       {screen.isError && (

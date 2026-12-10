@@ -130,7 +130,6 @@ export function Overview({
                   <tr
                     key={`${host.id}/${session.id}`}
                     className={[click ? 'clickable' : '', attentionClass(host.id, session.id)].join(' ').trim() || undefined}
-                    title={click === 'window' ? 'Clic : afficher la fenêtre' : click === 'ssh' ? 'Clic : ouvrir en SSH' : undefined}
                     onClick={(event) => {
                       if (!isRowClick(event)) return
                       if (click === 'window') showWindow()
@@ -153,7 +152,10 @@ export function Overview({
                       ])
                     }
                   >
-                    <td className="grow">
+                    <td
+                      className="grow"
+                      title={click === 'window' ? 'Clic : afficher la fenêtre' : click === 'ssh' ? 'Clic : ouvrir dans un terminal' : undefined}
+                    >
                       <div className="title-line">
                         <span className="swatch" style={{ background: host.profiles[account.name]?.color ?? '#94a3b8' }} />
                         <strong>{title}</strong>

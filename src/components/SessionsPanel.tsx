@@ -224,7 +224,10 @@ function SessionRow({
       bridge ? { label: 'Ouvrir sur claude.ai', onClick: openWeb } : null,
       bridge ? { label: "Ouvrir dans l'app Claude", onClick: openApp } : null,
       ownWindow ? { label: 'Afficher la fenêtre', onClick: showWindow } : null,
-      session.window ? { label: 'Ouvrir en SSH', onClick: ssh } : null,
+      session.window ? { label: 'Ouvrir dans un terminal', onClick: ssh } : null,
+      session.window
+        ? { label: 'Ouvrir dans un terminal externe', onClick: () => action.run('ssh', () => api.openTerminal(ids.hostId, tmuxAttach(session.window!))) }
+        : null,
       'separator',
       session.running && !session.served ? { label: 'Redémarrer', onClick: restart, disabled: busy } : null,
       session.running ? { label: 'Arrêter', onClick: stop, disabled: busy } : null,
@@ -250,14 +253,16 @@ function SessionRow({
     <tr
       onContextMenu={onContextMenu}
       className={[onClick ? 'clickable' : '', attention ?? ''].join(' ').trim() || undefined}
-      title={onClick === 'window' ? 'Clic : afficher la fenêtre' : onClick === 'ssh' ? 'Clic : ouvrir en SSH' : undefined}
       onClick={(event) => {
         if (!isRowClick(event)) return
         if (onClick === 'window') showWindow()
         else if (onClick === 'ssh') void ssh()
       }}
     >
-      <td className="grow">
+      <td
+        className="grow"
+        title={onClick === 'window' ? 'Clic : afficher la fenêtre' : onClick === 'ssh' ? 'Clic : ouvrir dans un terminal' : undefined}
+      >
         <div className="title-line">
           <strong>{title}</strong>
           {session.running && <Badge tone="ok">en cours</Badge>}

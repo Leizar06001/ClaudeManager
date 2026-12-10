@@ -55,6 +55,34 @@ export function terminalCount(): number {
   return Object.keys(state.panes).length
 }
 
+// ---- The terminals' font size, the same for all, kept between runs. ----
+
+const FONT_KEY = 'terminalFontSize'
+export const DEFAULT_FONT_SIZE = 13
+let fontSize = Number(globalThis.localStorage?.getItem(FONT_KEY)) || DEFAULT_FONT_SIZE
+const fontListeners = new Set<() => void>()
+
+export function useFontSize(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      fontListeners.add(listener)
+      return () => fontListeners.delete(listener)
+    },
+    () => fontSize,
+  )
+}
+
+/** A new size (8 to 28); `null` back to the usual one. */
+export function setFontSize(size: number | null): void {
+  fontSize = size === null ? DEFAULT_FONT_SIZE : Math.min(28, Math.max(8, Math.round(size)))
+  globalThis.localStorage?.setItem(FONT_KEY, String(fontSize))
+  for (const listener of fontListeners) listener()
+}
+
+export function zoom(step: number): void {
+  setFontSize(fontSize + step)
+}
+
 // ---- Frames, per engine: only that pane redraws. ----
 
 const frames = new Map<number, TermFrame>()

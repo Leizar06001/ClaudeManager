@@ -63,6 +63,12 @@ export function RcServersPanel({
                     'separator',
                     server.environmentUrl ? { label: 'Ouvrir sur claude.ai', onClick: () => api.openClaudeUrl(server.environmentUrl!) } : null,
                     server.window ? { label: 'Afficher la fenêtre', onClick: () => onOpenWindow({ window: server.window!, title }) } : null,
+                    server.window
+                      ? { label: 'Ouvrir dans un terminal', onClick: () => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!)) }
+                      : null,
+                    server.window
+                      ? { label: 'Ouvrir dans un terminal externe', onClick: () => action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(server.window!))) }
+                      : null,
                     { label: 'Arrêter…', onClick: stop, danger: true, disabled: action.busy !== null },
                     'separator',
                     menu.copy('Copier le dossier', server.folder),
