@@ -469,8 +469,16 @@ pub async fn server_uninstall(host_id: String) -> AppResult<()> {
     let list = list()?;
     let host = list.find(&host_id)?;
     let user = ssh_user(&list, &host).await;
-    let line = "curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/uninstall-linux.sh | bash";
-    ssh::open_running(&host, user.as_deref(), line, &settings::load()?)
+    let script = "curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/uninstall-linux.sh";
+    // WSL: as root, for the server's user, so nothing asks for a sudo password.
+    if host.wsl_distro.is_some() {
+        let line = match user.as_deref().filter(|user| remote::ssh_user_ok(user)) {
+            Some(user) => format!("{script} | CM_USER={user} bash"),
+            None => format!("{script} | bash"),
+        };
+        return ssh::open_running(&host, Some("root"), &line, &settings::load()?);
+    }
+    ssh::open_running(&host, user.as_deref(), &format!("{script} | bash"), &settings::load()?)
 }
 
 // ---- Terminaux dans l'app ----
