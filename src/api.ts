@@ -437,6 +437,8 @@ export const api = {
   openTerminal: (hostId: string, attach: string) => invoke<void>('open_terminal', { hostId, attach }),
   /** A console with a shell on the host, over ssh, without Claude. */
   openShell: (hostId: string) => invoke<void>('open_shell', { hostId }),
+  /** A console on the host that uninstalls the server, asking about each program installed with it. */
+  serverUninstall: (hostId: string) => invoke<void>('server_uninstall', { hostId }),
   sshKeysList: () => invoke<SshKey[]>('ssh_keys_list'),
   sshKeyGenerate: () => invoke<SshKey>('ssh_key_generate'),
   hostSetSshKey: (hostId: string, key: string | null) => invoke<RemoteHost>('host_set_ssh_key', { hostId, key }),

@@ -36,3 +36,41 @@ export function ServerUpdate({ host }: { host: RemoteHost }) {
     </>
   )
 }
+
+/**
+ * Uninstalling the server from the machine, in a console there: the script
+ * asks about each program installed with it (No by default). Then the
+ * machine can leave the app.
+ */
+export function ServerUninstall({ host, onRemove }: { host: RemoteHost; onRemove: () => void }) {
+  const action = useAction()
+  const [opened, setOpened] = useState(false)
+
+  async function start() {
+    const sure = await ask(
+      `Désinstaller le serveur de ${host.label} ? Une console s’ouvre sur la machine : elle arrête le service et retire le serveur, puis demande pour chaque programme installé avec lui (Tailscale, tmux, Claude Code, le dossier des comptes…) s’il faut le retirer aussi. Non par défaut.`,
+      { ok: 'Désinstaller' },
+    )
+    if (!sure) return
+    const done = await action.run('uninstall', () => api.serverUninstall(host.id).then(() => true))
+    if (done) setOpened(true)
+  }
+
+  return (
+    <div className="uninstall small">
+      {opened ? (
+        <span>
+          Quand la console a fini :{' '}
+          <button type="button" className="link danger-text" onClick={onRemove}>
+            retirer {host.label} de l’app
+          </button>
+        </span>
+      ) : (
+        <button type="button" className="link muted" onClick={start} disabled={action.busy !== null}>
+          Désinstaller le serveur de cette machine…
+        </button>
+      )}
+      <ErrorText error={action.error} />
+    </div>
+  )
+}

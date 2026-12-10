@@ -1227,3 +1227,18 @@ kbd {
     box-shadow: 0 0 0 3px transparent;
   }
 }
+
+/* Carte Machine : désinstaller, discret. */
+.uninstall {
+  margin-top: 0.75rem;
+  text-align: right;
+}
+.uninstall button.link.muted {
+  color: var(--muted);
+}
+.uninstall button.link.muted:hover {
+  color: var(--danger);
+}
+.uninstall button.link.danger-text {
+  color: var(--danger);
+}

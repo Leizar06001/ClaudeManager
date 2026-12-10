@@ -484,16 +484,22 @@ pub fn install_key(host: &RemoteHost, user: Option<&str>, settings: &Settings) -
 /// Open a console attached to a tmux window on the host. `attach` was
 /// checked by [`crate::remote::terminal_attach_args`].
 pub fn open_attach(host: &RemoteHost, user: Option<&str>, attach: &str, settings: &Settings) -> AppResult<()> {
+    open_running(host, user, attach, settings)
+}
+
+/// A console running `line` on the host, with a terminal (it may ask
+/// questions): over ssh, or through `wsl.exe` for WSL.
+pub fn open_running(host: &RemoteHost, user: Option<&str>, line: &str, settings: &Settings) -> AppResult<()> {
     if let Some(distro) = &host.wsl_distro {
         let mut words = wsl_words(distro, user)?;
-        words.extend(["--exec".to_owned(), "sh".to_owned(), "-c".to_owned(), attach.to_owned()]);
+        words.extend(["--exec".to_owned(), "sh".to_owned(), "-c".to_owned(), line.to_owned()]);
         return open_console_running("wsl.exe", &words);
     }
     let key = key_for(host, settings)?;
     let mut words = vec!["-t".to_owned()];
     words.extend(base_options(key.as_deref(), settings));
     words.extend(["--".to_owned(), target(host, user)?]);
-    open_console(&words, attach)
+    open_console(&words, line)
 }
 
 /// Open a console with a shell on the host: plain ssh, no Claude.

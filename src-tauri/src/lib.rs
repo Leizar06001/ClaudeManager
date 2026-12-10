@@ -89,6 +89,7 @@ pub fn run() {
             commands::pairing_code_over_ssh,
             commands::server_update,
             commands::open_shell,
+            commands::server_uninstall,
             commands::wsl_distros,
             commands::wsl_install,
             commands::wsl_create,

@@ -35,7 +35,7 @@ function done() {
 }
 
 /** Words that mean the action can't be undone: its button says so in red. */
-const DANGER = /^(Supprimer|Retirer|Révoquer|Arrêter|Couper|Déconnecter)/
+const DANGER = /^(Supprimer|Retirer|Révoquer|Arrêter|Couper|Déconnecter|Désinstaller)/
 
 /** Yes or no. `ok`: the button that says yes. */
 export function ask(message: string, options: { ok?: string; danger?: boolean } = {}): Promise<boolean> {

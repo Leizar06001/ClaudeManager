@@ -67,6 +67,9 @@ try {
   await page.locator('.nav-item', { hasText: 'Atelier' }).locator('.badge-link', { hasText: 'màj serveur' }).click()
   await page.locator('#host-machine.flash').getByRole('button', { name: /Mettre à jour le serveur/ }).waitFor()
   await shot('01b-badge-update')
+  await page.getByRole('button', { name: 'Désinstaller le serveur de cette machine…' }).click()
+  await page.locator('.dialog-body', { hasText: 'Non par défaut' }).locator('button[type=submit]', { hasText: 'Désinstaller' }).click()
+  await page.getByRole('button', { name: 'retirer Atelier de l’app' }).waitFor()
   await page.getByRole('button', { name: 'Remote Control' }).click()
   await shot('01-overview')
 

@@ -6,7 +6,7 @@ import type { Selection } from '../App'
 import { HealthCard } from './HealthCard'
 import { describeClaudeSettings, useClaudeSettings } from './ModelPicker'
 import { SecurityCard } from './SecurityCard'
-import { ServerUpdate } from './ServerUpdate'
+import { ServerUninstall, ServerUpdate } from './ServerUpdate'
 import { isOlder, type HostFocus } from '../serverVersion'
 import { SshCard } from './SshCard'
 import { Badge, ErrorText, useAction } from './ui'
@@ -171,6 +171,7 @@ export function HostView({
             </dd>
           </dl>
         )}
+        <ServerUninstall host={host} onRemove={remove} />
       </section>
 
       <HealthCard host={host} />

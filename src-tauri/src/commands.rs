@@ -462,6 +462,17 @@ pub async fn open_terminal(host_id: String, attach: String) -> AppResult<()> {
     ssh::open_attach(&host, user.as_deref(), &attach, &settings::load()?)
 }
 
+/// Opens a console that uninstalls the server from the host; the script
+/// asks about each program installed with it (No by default).
+#[tauri::command]
+pub async fn server_uninstall(host_id: String) -> AppResult<()> {
+    let list = list()?;
+    let host = list.find(&host_id)?;
+    let user = ssh_user(&list, &host).await;
+    let line = "curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/uninstall-linux.sh | bash";
+    ssh::open_running(&host, user.as_deref(), line, &settings::load()?)
+}
+
 /// Opens a new console with a shell on the host over ssh, without Claude.
 #[tauri::command]
 pub async fn open_shell(host_id: String) -> AppResult<()> {
