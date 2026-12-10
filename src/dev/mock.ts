@@ -40,6 +40,11 @@ const hosts: RemoteHost[] = [
   },
 ]
 
+let pairedClients = [
+  { id: 'c1', name: 'PC-ALEX', pairedAt: ago(600), thisOne: true },
+  { id: 'c9', name: 'portable-ancien', pairedAt: ago(60 * 24 * 40), thisOne: false },
+]
+
 // What ssh_key_state answers, by key: id_ed25519 has a passphrase.
 const keyLocks: Record<string, { encrypted?: boolean; unlocked?: boolean; until?: number | null }> = {
   'C:\\Users\\Alex\\.ssh\\id_ed25519': { encrypted: true, unlocked: false },
@@ -344,6 +349,34 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return null
     case 'open_tailscale_check':
       return null
+    case 'host_security':
+      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
+      return {
+        serverVersion: '0.11.0-cm.3',
+        user: 'claude',
+        uid: 1001,
+        sudo: false,
+        listen: '0.0.0.0:7443',
+        allowFrom: ['100.64.0.0/10', 'fd7a:115c:a1e0::/48', '127.0.0.0/8', '::1/128'],
+        mode: 'tailscale',
+        tailscale: { running: true, ip: '100.101.102.103', dnsName: 'atelier.tail1234.ts.net', tags: [], ssh: false, operator: 'claude' },
+        firewall: 'ufw inactive',
+        sshd: true,
+        linger: true,
+      }
+    case 'host_clients':
+      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
+      return pairedClients
+    case 'host_client_revoke':
+      pairedClients = pairedClients.filter((client) => client.id !== args.clientId)
+      return null
+    case 'host_pairing_code':
+      return {
+        code: 'aip1.eyJ2IjoxLCJob3N0cyI6WyIxMDAuMTAxLjEwMi4xMDM6NzQ0MyJdfQ.c2VjcmV0',
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        addresses: ['100.101.102.103:7443', 'atelier.tail1234.ts.net:7443'],
+        fingerprint: 'ab'.repeat(32),
+      }
     case 'host_set_ssh_key': {
       const host = hosts.find((candidate) => candidate.id === args.hostId)!
       host.sshKey = (args.key as string | null) ?? null

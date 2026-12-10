@@ -5,6 +5,7 @@ import { api, errorMessage, type RemoteHost } from '../api'
 import type { Selection } from '../App'
 import { HealthCard } from './HealthCard'
 import { describeClaudeSettings, useClaudeSettings } from './ModelPicker'
+import { SecurityCard } from './SecurityCard'
 import { SshCard } from './SshCard'
 import { Badge, ErrorText, useAction } from './ui'
 import { effortModels } from '../claudeModels'
@@ -152,6 +153,8 @@ export function HostView({
       <HealthCard host={host} />
 
       <SshCard host={host} home={data?.home} />
+
+      <SecurityCard host={host} />
 
       <section className="card">
         <div className="card-head">

@@ -286,6 +286,54 @@ export interface AppError {
   code?: string
 }
 
+/** The host's server doesn't have this route: older than the fork's version that brought it. */
+export function isMissingRoute(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as Partial<AppError> & { code?: string }
+  return code === 'not_found' && /no such route/i.test(message ?? '')
+}
+
+/** How a host is really set up, as its server sees it (fork 0.11.0-cm.3). */
+export interface HostSecurity {
+  serverVersion: string
+  /** Who the server, and so every Claude session, runs as. */
+  user: string
+  uid: number
+  /** That user can become root. */
+  sudo: boolean
+  listen: string
+  allowFrom: string[]
+  mode: 'ssh' | 'tailscale' | 'lan' | 'custom'
+  tailscale: HostTailscale | null
+  firewall: string | null
+  sshd: boolean | null
+  linger: boolean | null
+}
+
+export interface HostTailscale {
+  running: boolean
+  ip: string | null
+  dnsName: string | null
+  tags: string[]
+  ssh: boolean | null
+  operator: string | null
+}
+
+/** A computer paired with a host's server. */
+export interface PairedClient {
+  id: string
+  name: string
+  pairedAt: string
+  /** This computer. */
+  thisOne: boolean
+}
+
+export interface PairingCode {
+  code: string
+  expiresAt: string
+  addresses: string[]
+  fingerprint: string
+}
+
 export function errorMessage(error: unknown): string {
   if (error && typeof error === 'object' && 'message' in error) {
     return String((error as AppError).message)
@@ -355,6 +403,10 @@ export const api = {
   tailscaleSshEnable: (hostId: string) => invoke<'on' | 'already'>('tailscale_ssh_enable', { hostId }),
   tailscaleSshDisable: (hostId: string) => invoke<void>('tailscale_ssh_disable', { hostId }),
   openTailscaleCheck: (url: string) => invoke<void>('open_tailscale_check', { url }),
+  hostSecurity: (hostId: string) => invoke<HostSecurity>('host_security', { hostId }),
+  hostClients: (hostId: string) => invoke<PairedClient[]>('host_clients', { hostId }),
+  hostClientRevoke: (hostId: string, clientId: string) => invoke<void>('host_client_revoke', { hostId, clientId }),
+  hostPairingCode: (hostId: string, label: string | null) => invoke<PairingCode>('host_pairing_code', { hostId, label }),
   settingsGet: () => invoke<Settings>('settings_get'),
   settingsSet: (settings: Settings) => invoke<Settings>('settings_set', { settings }),
   claudeSettingsGet: (hostId: string) => invoke<Record<string, ClaudeSettings>>('claude_settings_get', { hostId }),

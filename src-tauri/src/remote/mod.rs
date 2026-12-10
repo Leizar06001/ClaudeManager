@@ -770,6 +770,40 @@ pub async fn window_screen_colored(
     get(list, secrets, host_id, &path, &[("history", history.as_str())]).await
 }
 
+/// How the host is really set up, as its server sees it.
+pub async fn security(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<cm::Security> {
+    get(list, secrets, host_id, "/v1/cm/security", &[]).await
+}
+
+/// The computers paired with the host.
+pub async fn clients(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<Vec<cm::PairedClient>> {
+    get(list, secrets, host_id, "/v1/cm/clients", &[]).await
+}
+
+/// Unpair another computer from the host.
+pub async fn revoke_client(list: &HostList, secrets: &dyn SecretStore, host_id: &str, client_id: &str) -> AppResult<()> {
+    let id_ok = !client_id.is_empty()
+        && client_id.len() <= 64
+        && client_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if !id_ok {
+        return Err(AppError::Validation(format!("{client_id:?} isn't a client id")));
+    }
+    let (host, client) = connect(list, secrets, host_id)?;
+    let answer = client.delete(&format!("/v1/cm/clients/{client_id}")).await?;
+    remember(list, &host, &answer.address);
+    Ok(())
+}
+
+/// A one-time code to pair another computer with the host.
+pub async fn pairing_code(
+    list: &HostList,
+    secrets: &dyn SecretStore,
+    host_id: &str,
+    label: Option<String>,
+) -> AppResult<cm::PairingCode> {
+    post(list, secrets, host_id, "/v1/cm/pairing", &cm::PairingRequest { label }).await
+}
+
 /// Type into a window the host opened; answers with what it shows after.
 pub async fn window_keys(
     list: &HostList,

@@ -267,6 +267,30 @@ pub async fn window_screen_colored(
     remote::window_screen_colored(&list()?, secrets::store(), &host_id, &account, &window_id, history).await
 }
 
+/// How the host is really set up, as its server sees it.
+#[tauri::command]
+pub async fn host_security(host_id: String) -> AppResult<conductor_core::cm::Security> {
+    remote::security(&list()?, secrets::store(), &host_id).await
+}
+
+/// The computers paired with the host.
+#[tauri::command]
+pub async fn host_clients(host_id: String) -> AppResult<Vec<conductor_core::cm::PairedClient>> {
+    remote::clients(&list()?, secrets::store(), &host_id).await
+}
+
+/// Unpairs another computer from the host.
+#[tauri::command]
+pub async fn host_client_revoke(host_id: String, client_id: String) -> AppResult<()> {
+    remote::revoke_client(&list()?, secrets::store(), &host_id, &client_id).await
+}
+
+/// A one-time code to pair another computer with the host.
+#[tauri::command]
+pub async fn host_pairing_code(host_id: String, label: Option<String>) -> AppResult<conductor_core::cm::PairingCode> {
+    remote::pairing_code(&list()?, secrets::store(), &host_id, label).await
+}
+
 #[tauri::command]
 pub async fn window_keys(
     host_id: String,
