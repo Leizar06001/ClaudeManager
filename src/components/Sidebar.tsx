@@ -98,6 +98,7 @@ function HostEntry({
   function hostMenu(event: React.MouseEvent) {
     menu.open(event, [
       { label: 'Ouvrir', onClick: () => onSelect({ kind: 'host', hostId: host.id }) },
+      { label: 'Terminal SSH', onClick: () => void change(() => api.openShell(host.id)) },
       {
         label: 'Renommer…',
         onClick: async () => {

@@ -407,6 +407,15 @@ pub async fn open_terminal(host_id: String, attach: String) -> AppResult<()> {
     ssh::open_attach(&host, user.as_deref(), &attach, &settings::load()?)
 }
 
+/// Opens a new console with a shell on the host over ssh, without Claude.
+#[tauri::command]
+pub async fn open_shell(host_id: String) -> AppResult<()> {
+    let list = list()?;
+    let host = list.find(&host_id)?;
+    let user = ssh_user(&list, &host).await;
+    ssh::open_shell(&host, user.as_deref(), &settings::load()?)
+}
+
 // ---- Clés SSH ----
 
 #[tauri::command]

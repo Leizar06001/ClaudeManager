@@ -483,6 +483,11 @@ pub fn open_attach(host: &RemoteHost, user: Option<&str>, attach: &str, settings
     open_console(&words, attach)
 }
 
+/// Open a console with a shell on the host: plain ssh, no Claude.
+pub fn open_shell(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppResult<()> {
+    open_console_running("ssh", &login_words(host, user, settings)?)
+}
+
 /// `ssh <words> "<remote>"` in a new console that stays open on what ssh
 /// said when it fails.
 fn open_console(words: &[String], remote: &str) -> AppResult<()> {

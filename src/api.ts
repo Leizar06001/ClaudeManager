@@ -414,6 +414,8 @@ export const api = {
     invoke<ColoredScreen>('window_screen_colored', a),
   windowKeys: (a: HA & { windowId: string; keys: WindowKey[] }) => invoke<WindowScreen>('window_keys', a),
   openTerminal: (hostId: string, attach: string) => invoke<void>('open_terminal', { hostId, attach }),
+  /** A console with a shell on the host, over ssh, without Claude. */
+  openShell: (hostId: string) => invoke<void>('open_shell', { hostId }),
   sshKeysList: () => invoke<SshKey[]>('ssh_keys_list'),
   sshKeyGenerate: () => invoke<SshKey>('ssh_key_generate'),
   hostSetSshKey: (hostId: string, key: string | null) => invoke<RemoteHost>('host_set_ssh_key', { hostId, key }),

@@ -87,6 +87,7 @@ pub fn run() {
             commands::tailnet_peers,
             commands::pairing_code_over_ssh,
             commands::server_update,
+            commands::open_shell,
             commands::settings_get,
             commands::settings_set,
             commands::open_data_folder,
