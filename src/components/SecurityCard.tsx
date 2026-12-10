@@ -5,6 +5,7 @@ import { api, errorMessage, isMissingRoute, type HostSecurity, type PairingCode,
 import { HOST_TAG } from '../tailscalePolicy'
 import { ServerUpdate } from './ServerUpdate'
 import { Badge, ErrorText, useAction } from './ui'
+import { ask, askText } from '../dialogs'
 
 const TOO_OLD = 'Le serveur de cette machine est trop ancien pour le dire.'
 
@@ -121,13 +122,13 @@ function Clients({ host }: { host: RemoteHost }) {
   if (clients.isError && isMissingRoute(clients.error)) return null
 
   async function revoke(id: string, name: string) {
-    if (!window.confirm(`Révoquer ${name} ? Ce PC ne pourra plus piloter ${host.label} (il faudra l’appairer de nouveau).`)) return
+    if (!await ask(`Révoquer ${name} ? Ce PC ne pourra plus piloter ${host.label} (il faudra l’appairer de nouveau).`)) return
     await action.run('revoke', () => api.hostClientRevoke(host.id, id))
     await clients.refetch()
   }
 
   async function pair() {
-    const label = window.prompt('Nom du PC à appairer (facultatif)', '')
+    const label = await askText('Nom du PC à appairer (facultatif)', '')
     if (label === null) return
     const made = await action.run('pair', () => api.hostPairingCode(host.id, label.trim() || null))
     if (made) {

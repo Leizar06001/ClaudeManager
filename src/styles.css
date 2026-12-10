@@ -1187,3 +1187,12 @@ kbd {
 .check-bar .row + .row {
   margin-top: 0.4rem;
 }
+
+/* Les fenêtres de l'app (confirmer, saisir) */
+.dialog-body input {
+  width: 100%;
+}
+.dialog-message {
+  margin: 0 0 0.5rem;
+  white-space: pre-line;
+}

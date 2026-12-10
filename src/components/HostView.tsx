@@ -12,6 +12,7 @@ import { SshCard } from './SshCard'
 import { Badge, ErrorText, useAction } from './ui'
 import { effortModels } from '../claudeModels'
 import { useRefreshInterval, useSettings } from '../settings'
+import { ask, askText } from '../dialogs'
 
 export function HostView({
   host,
@@ -35,18 +36,18 @@ export function HostView({
   const action = useAction()
   const [suffix, setSuffix] = useState<string | null>(null)
   async function rename() {
-    const label = window.prompt('Nouveau nom de la machine', host.label)
+    const label = await askText('Nouveau nom de la machine', host.label)
     if (label) await action.run('rename', () => api.hostRename(host.id, label))
   }
 
   async function remove() {
-    if (!window.confirm(`Retirer ${host.label} ? Il faudra l'appairer de nouveau pour la retrouver.`)) return
+    if (!await ask(`Retirer ${host.label} ? Il faudra l'appairer de nouveau pour la retrouver.`)) return
     const done = await action.run('remove', () => api.hostRemove(host.id).then(() => true))
     if (done) onRemoved()
   }
 
   async function createAccount() {
-    const name = window.prompt('Nom du nouveau compte (lettres, chiffres, - _ .)')
+    const name = await askText('Nom du nouveau compte (lettres, chiffres, - _ .)')
     if (!name) return
     const created = await action.run('create', () => api.accountCreate(host.id, name))
     if (!created) return

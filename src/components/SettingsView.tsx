@@ -10,6 +10,7 @@ import { MOD } from './CommandPalette'
 import { INSTALL_COMMAND } from './PairDialog'
 import { TailscaleDialog } from './TailscaleDialog'
 import { ErrorText, useAction } from './ui'
+import { ask, askText } from '../dialogs'
 
 function Row({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
   return (
@@ -54,7 +55,7 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
   }
 
   async function hooksAll(enabled: boolean) {
-    if (!enabled && !window.confirm('Retirer le suivi de tous les comptes ? L’app ne saura plus quand Claude a fini ou pose une question.'))
+    if (!enabled && !await ask('Retirer le suivi de tous les comptes ? L’app ne saura plus quand Claude a fini ou pose une question.'))
       return
     setHooksBusy(true)
     setHooksResult(null)
@@ -84,7 +85,7 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
 
   async function applyAll() {
     const what = `${modelLabel(settings.defaultModel)}, effort ${effortLabel(settings.defaultEffort)}`
-    if (!window.confirm(`Mettre ${what} sur tous les comptes de ${hosts.length} machine(s) ? Remplace ce que chaque compte avait choisi.`))
+    if (!await ask(`Mettre ${what} sur tous les comptes de ${hosts.length} machine(s) ? Remplace ce que chaque compte avait choisi.`))
       return
     setApplying(true)
     setApplied(null)
@@ -266,8 +267,8 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
             <span className="inline-form">
               <button
                 type="button"
-                onClick={() => {
-                  const name = window.prompt('Nom du favori', favorite.name)
+                onClick={async () => {
+                  const name = await askText('Nom du favori', favorite.name)
                   if (name?.trim()) set({ favorites: settings.favorites.map((f) => (f.id === favorite.id ? { ...f, name: name.trim() } : f)) })
                 }}
               >

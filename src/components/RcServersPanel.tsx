@@ -9,6 +9,7 @@ import { IconButton } from './IconButton'
 import { FolderDialog } from './FolderDialog'
 import { Badge, ErrorText, shortPath, useAction } from './ui'
 import { useRefreshInterval } from '../settings'
+import { ask } from '../dialogs'
 
 /** `claude remote-control` servers: they let the Claude apps start new sessions in a folder. */
 export function RcServersPanel({
@@ -49,8 +50,8 @@ export function RcServersPanel({
         <tbody>
           {servers.data?.map((server) => {
             const title = server.name ?? shortPath(server.folder, info.data?.home)
-            const stop = () =>
-              window.confirm(`Arrêter le serveur de ${title} ? Ses sessions passent hors ligne.`) &&
+            const stop = async () =>
+              await ask(`Arrêter le serveur de ${title} ? Ses sessions passent hors ligne.`) &&
               action.run('stop', () => api.rcServerStop({ ...ids, pid: server.pid }))
             return (
               <tr

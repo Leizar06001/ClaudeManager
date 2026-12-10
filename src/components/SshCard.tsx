@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage, type RemoteHost, type SshAccess, userFromHome } from '../api'
 import { useSettings } from '../settings'
 import { Badge, ErrorText, useAction } from './ui'
+import { ask } from '../dialogs'
 
 /** How long to keep checking after the install console opens. */
 const WATCH_FOR = 3 * 60 * 1000
@@ -344,7 +345,7 @@ function Method({ host, onChange }: { host: RemoteHost; onChange: () => void }) 
   }
 
   async function disable() {
-    const sure = window.confirm(
+    const sure = await ask(
       `Couper Tailscale SSH sur ${host.label} et revenir à la clé ? Il faut alors un serveur SSH (OpenSSH) sur la machine, et la clé installée.`,
     )
     if (sure && (await action.run('disable', () => api.tailscaleSshDisable(host.id).then(() => true)))) onChange()
@@ -460,7 +461,7 @@ function Tunnel({ host }: { host: RemoteHost }) {
       port === null
         ? `Joindre le serveur de ${host.label} directement (Tailscale ou réseau local), sans tunnel SSH ?`
         : `Passer par un tunnel SSH pour joindre le serveur de ${host.label} (installé en mode « SSH seulement », port ${port}) ?`
-    if (window.confirm(what)) await action.run('tunnel', () => api.hostSetTunnel(host.id, port))
+    if (await ask(what)) await action.run('tunnel', () => api.hostSetTunnel(host.id, port))
   }
 
   if (host.tunnelPort === null)

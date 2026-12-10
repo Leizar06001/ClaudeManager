@@ -13,6 +13,7 @@ import { UsageView } from './components/UsageView'
 import { useTheme } from './settings'
 import { useSessionWatcher } from './watcher'
 import { TailscaleCheck } from './components/TailscaleCheck'
+import { DialogHost } from './dialogs'
 
 export type Selection =
   | { kind: 'overview' }
@@ -56,6 +57,7 @@ export function App() {
 
   return (
     <div className="app">
+      <DialogHost />
       <Sidebar
         hosts={hosts.data ?? []}
         selection={selection}

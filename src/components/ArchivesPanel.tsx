@@ -5,6 +5,7 @@ import { api, errorMessage, type RemoteHost } from '../api'
 import { useContextMenu } from './ContextMenu'
 import { IconButton } from './IconButton'
 import { ErrorText, formatBytes, useAction } from './ui'
+import { ask } from '../dialogs'
 
 /** `20261210-143000` → a readable date. */
 function stampDate(stamp: string): string {
@@ -29,8 +30,8 @@ export function ArchivesPanel({ host, account }: { host: RemoteHost; account: st
             const s = { ...ids, sessionId: item.id, archive: item.archive }
             const title = item.title ?? item.id.slice(0, 8)
             const restore = () => action.run('restore', () => api.archiveRestore(s))
-            const remove = () =>
-              window.confirm(`Supprimer définitivement l'archive de « ${title} » ?`) &&
+            const remove = async () =>
+              await ask(`Supprimer définitivement l'archive de « ${title} » ?`) &&
               action.run('delete', () => api.archiveDelete(s))
             return (
               <tr

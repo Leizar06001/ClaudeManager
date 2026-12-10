@@ -10,6 +10,7 @@ import { SessionsPanel } from './SessionsPanel'
 import { Badge, ErrorText, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
 import { useRefreshInterval } from '../settings'
+import { ask, askText } from '../dialogs'
 
 export interface OpenWindow {
   window: TmuxWindow
@@ -51,7 +52,7 @@ export function AccountView({
     const question = switching
       ? `Changer le compte Claude de « ${name} » ? ${running} session(s) en cours vont s'arrêter puis reprendre sous le nouveau compte.`
       : `Déconnecter « ${name} » ? ${running} session(s) en cours vont s'arrêter.`
-    if (!window.confirm(question)) return
+    if (!await ask(question)) return
     const done = await action.run('logout', () =>
       api.accountLogout({ ...ids, stopRunning: true, resumeAfterSignIn: switching }),
     )
@@ -59,18 +60,18 @@ export function AccountView({
   }
 
   async function rename() {
-    const newName = window.prompt('Nouveau nom du compte', name)
+    const newName = await askText('Nouveau nom du compte', name)
     if (!newName || newName === name) return
     const stopRunning =
       (account?.runningSessions ?? 0) === 0 ||
-      window.confirm('Des sessions tournent dans ce compte : les arrêter pour le renommer ?')
+      await ask('Des sessions tournent dans ce compte : les arrêter pour le renommer ?')
     if (!stopRunning) return
     const renamed = await action.run('rename', () => api.accountRename({ ...ids, newName, stopRunning: true }))
     if (renamed) onGone(renamed.name)
   }
 
   async function remove() {
-    if (!window.confirm(`Supprimer le compte « ${name} » de ${host.label} ? Son dossier part dans la corbeille du serveur.`))
+    if (!await ask(`Supprimer le compte « ${name} » de ${host.label} ? Son dossier part dans la corbeille du serveur.`))
       return
     const done = await action.run('delete', () => api.accountDelete(ids))
     if (done) onGone()

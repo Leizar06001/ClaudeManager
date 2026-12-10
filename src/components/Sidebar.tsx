@@ -10,6 +10,7 @@ import { UpdateBanner } from './UpdateBanner'
 import { useRefreshInterval } from '../settings'
 import { useAttention } from '../activity'
 import { useFavorites } from '../favorites'
+import { ask, askText, tell } from '../dialogs'
 
 export function Sidebar({
   hosts,
@@ -90,7 +91,7 @@ function HostEntry({
       await run()
       await queryClient.invalidateQueries()
     } catch (caught) {
-      window.alert(errorMessage(caught))
+      void tell(errorMessage(caught))
     }
   }
 
@@ -99,15 +100,15 @@ function HostEntry({
       { label: 'Ouvrir', onClick: () => onSelect({ kind: 'host', hostId: host.id }) },
       {
         label: 'Renommer…',
-        onClick: () => {
-          const label = window.prompt('Nouveau nom de la machine', host.label)
+        onClick: async () => {
+          const label = await askText('Nouveau nom de la machine', host.label)
           if (label) void change(() => api.hostRename(host.id, label))
         },
       },
       {
         label: 'Utilisateur SSH…',
-        onClick: () => {
-          const user = window.prompt('Utilisateur Linux pour SSH (vide = le propriétaire du dossier personnel de la machine)', host.sshUser ?? '')
+        onClick: async () => {
+          const user = await askText('Utilisateur Linux pour SSH (vide = le propriétaire du dossier personnel de la machine)', host.sshUser ?? '')
           if (user !== null) void change(() => api.hostSetSshUser(host.id, user.trim() || null))
         },
       },
@@ -118,8 +119,8 @@ function HostEntry({
       {
         label: 'Retirer…',
         danger: true,
-        onClick: () => {
-          if (!window.confirm(`Retirer ${host.label} ? Il faudra l'appairer de nouveau pour la retrouver.`)) return
+        onClick: async () => {
+          if (!await ask(`Retirer ${host.label} ? Il faudra l'appairer de nouveau pour la retrouver.`)) return
           void change(async () => {
             await api.hostRemove(host.id)
             onSelect({ kind: 'overview' })
@@ -221,8 +222,8 @@ function Favorites({ hosts, onSelect }: { hosts: RemoteHost[]; onSelect: (select
                 { label: 'Démarrer une session', onClick: () => start(favorite.id), disabled: !host },
                 {
                   label: 'Renommer…',
-                  onClick: () => {
-                    const name = window.prompt('Nom du favori', favorite.name)
+                  onClick: async () => {
+                    const name = await askText('Nom du favori', favorite.name)
                     if (name?.trim()) void rename(favorite.id, name.trim())
                   },
                 },

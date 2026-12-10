@@ -12,6 +12,7 @@ import { FolderDialog } from './FolderDialog'
 import { Badge, ErrorText, formatBytes, shortPath, timeAgo, useAction } from './ui'
 import { useFavorites } from '../favorites'
 import { useRefreshInterval, useSettings } from '../settings'
+import { ask, askText } from '../dialogs'
 
 export function sessionTitle(session: RemoteSession): string {
   return session.title ?? session.lastPrompt ?? session.id.slice(0, 8)
@@ -206,12 +207,12 @@ function SessionRow({
   const stop = () => action.run('stop', () => api.sessionStop(s))
 
   async function rename() {
-    const name = window.prompt('Nom de la session', session.title ?? '')
+    const name = await askText('Nom de la session', session.title ?? '')
     if (name) await action.run('rename', () => api.sessionRename({ ...s, name }))
   }
 
   async function archive() {
-    if (window.confirm(`Archiver « ${title} » ? Elle pourra être restaurée depuis l'onglet Archives.`))
+    if (await ask(`Archiver « ${title} » ? Elle pourra être restaurée depuis l'onglet Archives.`))
       await action.run('archive', () => api.sessionArchive(s))
   }
 

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api, type RemoteHost } from '../api'
 import { SERVER_VERSION } from '../serverVersion'
 import { ErrorText, useAction } from './ui'
+import { ask } from '../dialogs'
 
 /** Puts the server version the app knows on the machine, over ssh. */
 export function ServerUpdate({ host }: { host: RemoteHost }) {
@@ -10,7 +11,7 @@ export function ServerUpdate({ host }: { host: RemoteHost }) {
   const [done, setDone] = useState<string | null>(null)
 
   async function update() {
-    const sure = window.confirm(
+    const sure = await ask(
       `Mettre à jour le serveur de ${host.label} en ${SERVER_VERSION} ? L’app s’y connecte en SSH, télécharge cette version (SHA-256 vérifié) et redémarre le service : les sessions Claude continuent.`,
     )
     if (!sure) return
