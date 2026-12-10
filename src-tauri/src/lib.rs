@@ -1,0 +1,51 @@
+mod commands;
+mod error;
+mod paths;
+mod remote;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::hosts_list,
+            commands::pairing_preview,
+            commands::host_pair,
+            commands::host_rename,
+            commands::host_remove,
+            commands::host_info,
+            commands::host_set_settings,
+            commands::dirs_list,
+            commands::accounts_list,
+            commands::account_create,
+            commands::account_delete,
+            commands::account_rename,
+            commands::account_set_color,
+            commands::account_logout,
+            commands::login_start,
+            commands::login_submit,
+            commands::login_cancel,
+            commands::sessions_list,
+            commands::session_new,
+            commands::session_resume,
+            commands::session_restart,
+            commands::session_stop,
+            commands::session_rename,
+            commands::session_archive,
+            commands::archived_list,
+            commands::archive_restore,
+            commands::archive_delete,
+            commands::rc_servers_list,
+            commands::rc_server_start,
+            commands::rc_server_stop,
+            commands::window_screen,
+            commands::window_keys,
+            commands::open_terminal,
+            commands::open_in_claude,
+            commands::open_claude_url,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Claude Manager");
+}

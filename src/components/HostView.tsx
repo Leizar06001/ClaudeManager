@@ -1,0 +1,164 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+
+import { api, errorMessage, type RemoteHost } from '../api'
+import type { Selection } from '../App'
+import { Badge, ErrorText, useAction } from './ui'
+
+export function HostView({
+  host,
+  onRemoved,
+  onSelect,
+}: {
+  host: RemoteHost
+  onRemoved: () => void
+  onSelect: (selection: Selection) => void
+}) {
+  const info = useQuery({ queryKey: ['info', host.id], queryFn: () => api.hostInfo(host.id) })
+  const accounts = useQuery({
+    queryKey: ['accounts', host.id],
+    queryFn: () => api.accountsList(host.id),
+    refetchInterval: 15_000,
+  })
+  const action = useAction()
+  const [suffix, setSuffix] = useState<string | null>(null)
+
+  async function rename() {
+    const label = window.prompt('Nouveau nom de la machine', host.label)
+    if (label) await action.run('rename', () => api.hostRename(host.id, label))
+  }
+
+  async function remove() {
+    if (!window.confirm(`Retirer ${host.label} ? Il faudra l'appairer de nouveau pour la retrouver.`)) return
+    const done = await action.run('remove', () => api.hostRemove(host.id).then(() => true))
+    if (done) onRemoved()
+  }
+
+  async function createAccount() {
+    const name = window.prompt('Nom du nouveau compte (lettres, chiffres, - _ .)')
+    if (!name) return
+    const created = await action.run('create', () => api.accountCreate(host.id, name))
+    if (created) onSelect({ kind: 'account', hostId: host.id, account: created.name })
+  }
+
+  async function saveSuffix() {
+    if (suffix === null) return
+    await action.run('settings', () =>
+      api.hostSetSettings(host.id, { remoteControlSuffix: suffix.trim() || null }),
+    )
+    setSuffix(null)
+  }
+
+  const data = info.data
+  return (
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <h1>{host.label}</h1>
+          <p className="muted">
+            {host.hostname} · {host.lastGoodAddress ?? host.addresses[0]}
+          </p>
+        </div>
+        <div className="actions">
+          <button type="button" onClick={rename}>
+            Renommer
+          </button>
+          <button type="button" className="danger" onClick={remove}>
+            Retirer
+          </button>
+        </div>
+      </header>
+      <ErrorText error={action.error} />
+
+      <section className="card">
+        <h3>Machine</h3>
+        {info.isLoading && <p className="muted">Connexion…</p>}
+        {info.isError && <p className="error">{errorMessage(info.error)}</p>}
+        {data && (
+          <dl className="grid">
+            <dt>Serveur</dt>
+            <dd>
+              remote-control-conductor-server {data.serverVersion} (API v{data.apiVersion})
+            </dd>
+            <dt>Claude Code</dt>
+            <dd>{data.claude ? (data.claude.version ?? data.claude.path) : <Badge tone="warn">non trouvé</Badge>}</dd>
+            <dt>tmux</dt>
+            <dd>
+              {data.tmux ? (
+                `${data.tmux.version} (session « ${data.tmux.session} »)`
+              ) : (
+                <Badge tone="warn">absent : impossible de lancer des sessions</Badge>
+              )}
+            </dd>
+            <dt>Dossier des comptes</dt>
+            <dd>
+              <code>{data.accountsBase}</code>
+            </dd>
+            <dt>Suffixe Remote Control</dt>
+            <dd>
+              {suffix === null ? (
+                <>
+                  {data.settings?.remoteControlSuffix ?? <span className="muted">aucun</span>}{' '}
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => setSuffix(data.settings?.remoteControlSuffix ?? '')}
+                  >
+                    modifier
+                  </button>
+                </>
+              ) : (
+                <span className="inline-form">
+                  <input value={suffix} onChange={(e) => setSuffix(e.target.value)} placeholder="ex. atlas" />
+                  <button type="button" className="primary" onClick={saveSuffix}>
+                    Enregistrer
+                  </button>
+                  <button type="button" className="ghost" onClick={() => setSuffix(null)}>
+                    Annuler
+                  </button>
+                </span>
+              )}
+            </dd>
+          </dl>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h3>Comptes</h3>
+          <button type="button" onClick={createAccount}>
+            + Nouveau compte
+          </button>
+        </div>
+        {accounts.isError && <p className="error">{errorMessage(accounts.error)}</p>}
+        <table className="table">
+          <tbody>
+            {accounts.data?.map((account) => (
+              <tr
+                key={account.name}
+                className="clickable"
+                onClick={() => onSelect({ kind: 'account', hostId: host.id, account: account.name })}
+              >
+                <td>
+                  <span className="swatch" style={{ background: host.profiles[account.name]?.color ?? '#94a3b8' }} />{' '}
+                  <strong>{account.name}</strong>
+                </td>
+                <td>
+                  {account.signedIn ? (
+                    (account.account?.email ?? 'connecté')
+                  ) : (
+                    <Badge tone="warn">non connecté</Badge>
+                  )}
+                </td>
+                <td className="muted">{account.account?.plan ?? ''}</td>
+                <td className="muted">
+                  {account.runningSessions} en cours / {account.sessions}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  )
+}

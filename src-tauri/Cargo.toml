@@ -1,0 +1,39 @@
+[package]
+name = "claude-manager"
+version = "0.1.0"
+description = "Pilote les comptes et sessions Claude Code de plusieurs machines Linux depuis une seule app."
+edition = "2021"
+license = "MIT"
+default-run = "claude-manager"
+
+[lib]
+name = "claude_manager_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+hostname = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+# Les types de l'API, l'appairage et l'épinglage du certificat, à la version
+# que tournent les serveurs Linux (remote-control-conductor-server).
+conductor-core = { git = "https://github.com/marcusadolfsson/remote-control-cli-servers", tag = "v0.11.0", features = ["tls"] }
+# Le token de chaque machine : Gestionnaire d'identifiants sous Windows.
+keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
+
+# Mises à jour depuis les releases GitHub, puis redémarrage.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+
+[dev-dependencies]
+tempfile = "3"

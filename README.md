@@ -1,0 +1,117 @@
+# Claude Manager
+
+Une app Windows (Tauri 2 + React) pour piloter, depuis un seul endroit, les comptes et les
+sessions Claude Code de plusieurs machines Linux.
+
+Côté Linux, on utilise tel quel le serveur de
+[remote-control-cli-servers](https://github.com/marcusadolfsson/remote-control-cli-servers)
+(`remote-control-conductor-server` v0.11.x). Cette app en est un client, comme l'app Mac
+[remote-control-conductor](https://github.com/marcusadolfsson/remote-control-conductor), dont
+elle reprend la partie « machines distantes ».
+
+## Ce que fait la v1
+
+- **Machines** : appairage par code (avec vérification de l'empreinte du certificat), renommer,
+  retirer, infos (versions de Claude Code et tmux), suffixe Remote Control.
+- **Comptes** : créer, renommer, supprimer, couleur ; se connecter (la page Claude s'ouvre dans ton
+  navigateur et tu recolles le code), se déconnecter, changer de compte en gardant les sessions.
+- **Sessions** : liste en direct, nouvelle session dans un dossier choisi sur la machine, reprendre,
+  arrêter, redémarrer (et « tout redémarrer » après une mise à jour de Claude Code), renommer,
+  archiver ; ouvrir sur claude.ai ou dans l'app Claude.
+- **Fenêtre tmux** : voir l'écran d'une session et taper dedans (pour débloquer « Trust this
+  folder? »), ou l'ouvrir en SSH dans une console.
+- **Serveurs Remote Control** : démarrer dans un dossier, arrêter, ouvrir leur page claude.ai.
+- **Archives** : restaurer, supprimer.
+- **Vue Remote Control** : toutes les sessions connectées, sur toutes les machines, par compte.
+
+Pas encore repris : le déplacement d'une session entre comptes (et la fusion des mémoires), le
+serveur MCP.
+
+## Installer une machine Linux
+
+Sur chaque machine (x86_64 ou arm64, avec systemd), une seule commande :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/install-linux.sh | bash
+```
+
+Le script ([scripts/install-linux.sh](scripts/install-linux.sh)) installe tmux, Claude Code,
+Tailscale (et connecte la machine à ton Tailnet : ouvre le lien qu'il affiche), puis
+`remote-control-conductor-server` v0.11.0, vérifié par SHA-256. Il installe ensuite le service et
+le laisse tourner même déconnecté, et affiche à la fin un code d'appairage. Colle ce code dans
+**+ Appairer une machine**. Relancer la commande ne refait que ce qui manque et donne un nouveau
+code.
+
+Le PC Windows doit aussi être sur le même Tailnet (Tailscale pour Windows).
+
+Pour **Ouvrir en SSH**, l'app lance `ssh <nom-de-la-machine>`. Si ton utilisateur Linux n'a pas
+le même nom que sous Windows, ajoute-le dans `C:\Users\<toi>\.ssh\config` :
+
+```
+Host ma-machine
+  User monuser
+```
+
+## Développer
+
+Le frontend se construit dans WSL (Node), le Rust avec la toolchain Windows (MSVC).
+`scripts\cargo.cmd` lance Cargo avec son cache et ses fichiers temporaires sur D: plutôt que C:.
+
+```sh
+# WSL
+npm install            # le cache npm est dans .npm-cache (voir .npmrc)
+npm run dev            # Vite sur http://localhost:1420
+```
+
+```bat
+:: Windows, dans un autre terminal : l'app en dev, qui charge Vite
+scripts\cargo.cmd run
+```
+
+## Construire l'exe
+
+```sh
+npm run build          # WSL : produit dist/
+```
+
+```bat
+scripts\cargo.cmd build --release --features tauri/custom-protocol
+```
+
+L'exe est `src-tauri\target\release\claude-manager.exe` (il a besoin de WebView2, déjà présent
+sous Windows 10/11). Les installeurs signés sont produits par la CI (voir plus bas).
+
+## Releases et mises à jour
+
+- **CI** (`.github/workflows/ci.yml`) : à chaque push sur `master`, build du frontend et tests Rust
+  sous Linux et Windows.
+- **Release** (`.github/workflows/release.yml`) : pousser un tag `vX.Y.Z` construit l'installeur
+  Windows (NSIS) et les paquets Linux (AppImage, .deb), signe les mises à jour et publie la release
+  avec son `latest.json`.
+- **Dans l'app** : au démarrage, puis toutes les 6 h, l'app lit
+  `releases/latest/download/latest.json` sur GitHub. Si une version plus récente existe, elle
+  propose « Installer et redémarrer » en bas de la barre latérale. Bouton « Vérifier les mises à
+  jour » pour forcer. Sous Linux, la mise à jour automatique ne marche qu'avec l'AppImage.
+
+Pour sortir une version :
+
+1. Changer `version` dans `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` et `package.json`.
+2. `git commit`, puis `git tag vX.Y.Z && git push --follow-tags`.
+
+### Signature
+
+- **Mises à jour** (obligatoire) : clé minisign de Tauri. La clé publique est dans
+  `tauri.conf.json`. La clé privée et son mot de passe vont dans les secrets GitHub
+  `TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. La perdre empêche toute
+  mise à jour des apps déjà installées : garde-en une copie.
+- **Installeur Windows** (facultatif) : avec un certificat de signature de code, mettre le `.pfx` en
+  base64 dans `WINDOWS_CERTIFICATE` et son mot de passe dans `WINDOWS_CERTIFICATE_PASSWORD`. Sans
+  lui, SmartScreen avertit au premier lancement.
+
+## Où sont les données
+
+- La liste des machines : `%APPDATA%\ClaudeManager\remote-hosts.json`.
+- Le token de chaque machine : le Gestionnaire d'identifiants Windows
+  (`claude-manager.remote-host`).
+
+Licence des parties reprises : voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

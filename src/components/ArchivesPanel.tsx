@@ -1,0 +1,59 @@
+import { useQuery } from '@tanstack/react-query'
+
+import { api, errorMessage, type RemoteHost } from '../api'
+import { ErrorText, formatBytes, useAction } from './ui'
+
+/** `20261210-143000` → a readable date. */
+function stampDate(stamp: string): string {
+  const match = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(stamp)
+  return match ? `${match[3]}/${match[2]}/${match[1]} ${match[4]}:${match[5]}` : stamp
+}
+
+export function ArchivesPanel({ host, account }: { host: RemoteHost; account: string }) {
+  const ids = { hostId: host.id, account }
+  const archived = useQuery({ queryKey: ['archived', host.id, account], queryFn: () => api.archivedList(ids) })
+  const action = useAction()
+
+  return (
+    <section className="card">
+      <h3>Sessions archivées</h3>
+      {archived.isError && <p className="error">{errorMessage(archived.error)}</p>}
+      <ErrorText error={action.error} />
+      <table className="table">
+        <tbody>
+          {archived.data?.map((item) => {
+            const s = { ...ids, sessionId: item.id, archive: item.archive }
+            const title = item.title ?? item.id.slice(0, 8)
+            return (
+              <tr key={`${item.id}/${item.archive}`}>
+                <td className="grow">
+                  <strong>{title}</strong>
+                  <div className="small muted">
+                    {item.cwd} · archivée le {stampDate(item.stamp)} · {formatBytes(item.sizeBytes)}
+                  </div>
+                </td>
+                <td className="actions nowrap">
+                  <button type="button" disabled={action.busy !== null} onClick={() => action.run('restore', () => api.archiveRestore(s))}>
+                    Restaurer
+                  </button>
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={action.busy !== null}
+                    onClick={() =>
+                      window.confirm(`Supprimer définitivement l'archive de « ${title} » ?`) &&
+                      action.run('delete', () => api.archiveDelete(s))
+                    }
+                  >
+                    Supprimer
+                  </button>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {archived.data?.length === 0 && <p className="muted">Aucune archive.</p>}
+    </section>
+  )
+}

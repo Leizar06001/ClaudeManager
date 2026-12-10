@@ -1,0 +1,174 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+
+import { api, errorMessage, type RemoteHost, type TmuxWindow } from '../api'
+import { ArchivesPanel } from './ArchivesPanel'
+import { LoginDialog } from './LoginDialog'
+import { RcServersPanel } from './RcServersPanel'
+import { SessionsPanel } from './SessionsPanel'
+import { Badge, ErrorText, timeAgo, useAction } from './ui'
+import { WindowDialog } from './WindowDialog'
+
+export interface OpenWindow {
+  window: TmuxWindow
+  title: string
+}
+
+type Tab = 'sessions' | 'servers' | 'archives'
+
+export function AccountView({
+  host,
+  account: name,
+  onGone,
+}: {
+  host: RemoteHost
+  account: string
+  onGone: (renamedTo?: string) => void
+}) {
+  const accounts = useQuery({
+    queryKey: ['accounts', host.id],
+    queryFn: () => api.accountsList(host.id),
+    refetchInterval: 15_000,
+  })
+  const account = accounts.data?.find((candidate) => candidate.name === name)
+  const [tab, setTab] = useState<Tab>('sessions')
+  const [login, setLogin] = useState<null | { switching: boolean }>(null)
+  const [openWindow, setOpenWindow] = useState<OpenWindow | null>(null)
+  const action = useAction()
+  const ids = { hostId: host.id, account: name }
+
+  async function logout(switching: boolean) {
+    const running = account?.runningSessions ?? 0
+    const question = switching
+      ? `Changer le compte Claude de « ${name} » ? ${running} session(s) en cours vont s'arrêter puis reprendre sous le nouveau compte.`
+      : `Déconnecter « ${name} » ? ${running} session(s) en cours vont s'arrêter.`
+    if (!window.confirm(question)) return
+    const done = await action.run('logout', () =>
+      api.accountLogout({ ...ids, stopRunning: true, resumeAfterSignIn: switching }),
+    )
+    if (done && switching) setLogin({ switching: true })
+  }
+
+  async function rename() {
+    const newName = window.prompt('Nouveau nom du compte', name)
+    if (!newName || newName === name) return
+    const stopRunning =
+      (account?.runningSessions ?? 0) === 0 ||
+      window.confirm('Des sessions tournent dans ce compte : les arrêter pour le renommer ?')
+    if (!stopRunning) return
+    const renamed = await action.run('rename', () => api.accountRename({ ...ids, newName, stopRunning: true }))
+    if (renamed) onGone(renamed.name)
+  }
+
+  async function remove() {
+    if (!window.confirm(`Supprimer le compte « ${name} » de ${host.label} ? Son dossier part dans la corbeille du serveur.`))
+      return
+    const done = await action.run('delete', () => api.accountDelete(ids))
+    if (done) onGone()
+  }
+
+  const color = host.profiles[name]?.color ?? '#94a3b8'
+
+  return (
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <h1>
+            <span className="swatch big" style={{ background: color }} /> {name}{' '}
+            <span className="muted light">sur {host.label}</span>
+          </h1>
+          {accounts.isError && <p className="error">{errorMessage(accounts.error)}</p>}
+          {account && (
+            <p className="muted">
+              {account.signedIn ? (
+                <>
+                  {account.account?.email ?? 'Connecté'}
+                  {account.account?.plan && ` · ${account.account.plan}`}
+                  {account.account?.organization && ` · ${account.account.organization}`}
+                  {account.signedInUntil && ` · connexion valable jusqu'au ${new Date(account.signedInUntil).toLocaleDateString()}`}
+                </>
+              ) : (
+                <Badge tone="warn">Non connecté</Badge>
+              )}
+              {account.pendingResume > 0 && (
+                <>
+                  {' '}
+                  <Badge tone="info">{account.pendingResume} session(s) reprendront à la connexion</Badge>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+        <div className="actions">
+          {account && !account.signedIn && (
+            <button type="button" className="primary" onClick={() => setLogin({ switching: false })}>
+              Connecter
+            </button>
+          )}
+          {account?.signedIn && (
+            <>
+              <button type="button" onClick={() => logout(true)}>
+                Changer de compte…
+              </button>
+              <button type="button" onClick={() => logout(false)}>
+                Déconnecter
+              </button>
+            </>
+          )}
+          <label className="color-pick" title="Couleur">
+            <input
+              type="color"
+              value={color}
+              onChange={(e) => action.run('color', () => api.accountSetColor({ ...ids, color: e.target.value }))}
+            />
+          </label>
+          {!account?.linked && (
+            <>
+              <button type="button" onClick={rename}>
+                Renommer
+              </button>
+              {!account?.isDefault && (
+                <button type="button" className="danger" onClick={remove}>
+                  Supprimer
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </header>
+      <ErrorText error={action.error} />
+      {accounts.dataUpdatedAt > 0 && <p className="small muted">Mis à jour {timeAgo(new Date(accounts.dataUpdatedAt).toISOString())}</p>}
+
+      <div className="tabs">
+        {(
+          [
+            ['sessions', 'Sessions'],
+            ['servers', 'Serveurs Remote Control'],
+            ['archives', 'Archives'],
+          ] as [Tab, string][]
+        ).map(([id, label]) => (
+          <button key={id} type="button" className={tab === id ? 'tab active' : 'tab'} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'sessions' && <SessionsPanel host={host} account={name} onOpenWindow={setOpenWindow} />}
+      {tab === 'servers' && <RcServersPanel host={host} account={name} onOpenWindow={setOpenWindow} />}
+      {tab === 'archives' && <ArchivesPanel host={host} account={name} />}
+
+      {login && (
+        <LoginDialog host={host} account={name} switching={login.switching} onClose={() => setLogin(null)} />
+      )}
+      {openWindow && (
+        <WindowDialog
+          host={host}
+          account={name}
+          window={openWindow.window}
+          title={openWindow.title}
+          onClose={() => setOpenWindow(null)}
+        />
+      )}
+    </div>
+  )
+}
