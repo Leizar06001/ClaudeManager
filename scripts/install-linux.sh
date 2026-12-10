@@ -18,6 +18,10 @@
 # Relancer le script ne refait que ce qui manque, garde le mode réseau déjà
 # choisi (proposé par défaut), et donne un nouveau code.
 #
+# Ce qu'il installe lui-même est noté, pour scripts/uninstall-linux.sh : une
+# clé par ligne dans /var/lib/claude-manager/installed (la machine) et
+# ~/.claude-manager/installed (l'utilisateur). Ce qui était déjà là n'y est pas.
+#
 # Variables facultatives :
 #   CM_NETWORK=tailscale|lan|ssh     le mode réseau, sans le demander
 #   CM_USER=<nom>                    installer pour cet utilisateur (créé sans sudo s'il manque) ;
@@ -69,12 +73,17 @@ admin_stage() {
 
   # ---- 1. tmux et curl ----
   step "tmux"
+  record_machine
   if ! command -v curl >/dev/null; then
     pkg_install curl
+    record_machine pkg:curl
   fi
   if ! tmux_ok; then
+    local had_tmux=""
+    command -v tmux >/dev/null && had_tmux=1
     pkg_install tmux
     tmux_ok || fail "tmux $(tmux -V 2>/dev/null || echo absent) : il faut tmux 3.0 ou plus récent."
+    [[ -n "$had_tmux" ]] || record_machine tmux
   fi
   ok "$(tmux -V)"
 
@@ -84,6 +93,7 @@ admin_stage() {
     if ! id "$user" >/dev/null 2>&1; then
       command -v useradd >/dev/null || fail "useradd introuvable : crée l'utilisateur $user à la main, puis relance."
       $SUDO useradd --create-home --shell /bin/bash "$user"
+      record_machine "user:$user"
       user_home="$(getent passwd "$user" | cut -d: -f6)"
       ok "créé, sans sudo et sans mot de passe (connexion par clé SSH)"
     else
@@ -97,6 +107,7 @@ admin_stage() {
     tailscale)
       if ! command -v tailscale >/dev/null; then
         curl -fsSL https://tailscale.com/install.sh | sh
+        record_machine tailscale
       fi
       if ! tailscale ip -4 >/dev/null 2>&1; then
         say "Connexion de la machine à ton Tailnet : ouvre le lien qui va s'afficher."
@@ -104,7 +115,10 @@ admin_stage() {
       fi
       ok "Tailscale $(tailscale ip -4 2>/dev/null | head -1)"
       # L'app pourra régler Tailscale (son SSH, par exemple) sans sudo.
+      local operator
+      operator="$($SUDO tailscale debug prefs 2>/dev/null | sed -n 's/.*"OperatorUser": *"\([^"]*\)".*/\1/p' || true)"
       if $SUDO tailscale set --operator="$user" >/dev/null 2>&1; then
+        [[ "$operator" == "$user" ]] || record_machine "operator:$user"
         ok "$user peut régler Tailscale (opérateur)"
       else
         warn "impossible de faire de $user l'opérateur de Tailscale (version trop ancienne ?)."
@@ -125,6 +139,7 @@ admin_stage() {
   if command -v loginctl >/dev/null; then
     if [[ "$(loginctl show-user "$user" -p Linger --value 2>/dev/null)" != "yes" ]]; then
       $SUDO loginctl enable-linger "$user"
+      record_machine "linger:$user"
     fi
   fi
 
@@ -161,9 +176,11 @@ user_stage() {
 
   # ---- 4. Claude Code ----
   step "Claude Code ($(id -un))"
+  record_user
   if ! command -v claude >/dev/null; then
     curl -fsSL https://claude.ai/install.sh | bash
     command -v claude >/dev/null || fail "Claude Code ne s'est pas installé."
+    record_user claude
   fi
   ok "$(claude --version 2>/dev/null || echo claude) ($(command -v claude))"
 
@@ -465,9 +482,12 @@ set_network_config() {
 # Le pare-feu (ufw), s'il est actif : le port, pour le réseau local seulement.
 open_firewall() {
   if command -v ufw >/dev/null && $SUDO ufw status 2>/dev/null | grep -q "Status: active"; then
-    local net
+    local net said
     while read -r net; do
-      [[ -n "$net" ]] && $SUDO ufw allow from "$net" to any port "$CM_PORT" proto tcp >/dev/null
+      [[ -n "$net" ]] || continue
+      said="$($SUDO env LC_ALL=C ufw allow from "$net" to any port "$CM_PORT" proto tcp 2>&1)"
+      # « Skipping adding existing rule » : elle y était déjà.
+      [[ "$said" == *Skipping* ]] || record_machine "ufw:allow from $net to any port $CM_PORT proto tcp"
     done <<<"$1"
     ok "pare-feu (ufw) : port $CM_PORT ouvert au réseau local"
   elif command -v firewall-cmd >/dev/null && $SUDO firewall-cmd --state >/dev/null 2>&1; then
@@ -506,6 +526,29 @@ as_user() {
     sudo -H -u "$user" env "$@" bash -s
   else
     runuser -u "$user" -- env HOME="$home" USER="$user" LOGNAME="$user" "$@" bash -s
+  fi
+}
+
+# ---- Ce que le script installe lui-même ----
+
+# Note la clé $1 pour la machine, sans doublon (sans clé : crée le fichier,
+# signe que ce qui n'y est pas était déjà là).
+record_machine() {
+  local file="${CM_RECORD_DIR:-/var/lib/claude-manager}/installed"
+  $SUDO mkdir -p "$(dirname "$file")"
+  $SUDO touch "$file"
+  if [[ -n "${1:-}" ]] && ! $SUDO grep -qxF -- "$1" "$file"; then
+    printf '%s\n' "$1" | $SUDO tee -a "$file" >/dev/null
+  fi
+}
+
+# Pareil pour l'utilisateur, sans sudo.
+record_user() {
+  local file="$HOME/.claude-manager/installed"
+  mkdir -p "$HOME/.claude-manager"
+  touch "$file"
+  if [[ -n "${1:-}" ]] && ! grep -qxF -- "$1" "$file"; then
+    printf '%s\n' "$1" >>"$file"
   fi
 }
 
