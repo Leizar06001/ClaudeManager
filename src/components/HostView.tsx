@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import { api, errorMessage, type RemoteHost } from '../api'
+import { api, errorMessage, isWslStopped, type RemoteHost } from '../api'
 import type { Selection } from '../App'
 import { HealthCard } from './HealthCard'
 import { describeClaudeSettings, useClaudeSettings } from './ModelPicker'
@@ -14,6 +14,7 @@ import { effortModels } from '../claudeModels'
 import { useRefreshInterval, useSettings } from '../settings'
 import { ask, askText } from '../dialogs'
 import { openInApp } from '../terminal/store'
+import { WslStopped } from './WslStart'
 
 export function HostView({
   host,
@@ -119,7 +120,7 @@ export function HostView({
       <section className="card" id="host-machine">
         <h3>Machine</h3>
         {info.isLoading && <p className="muted">Connexion…</p>}
-        {info.isError && <p className="error">{errorMessage(info.error)}</p>}
+        {info.isError && (isWslStopped(info.error) ? <WslStopped host={host} /> : <p className="error">{errorMessage(info.error)}</p>)}
         {data && (
           <dl className="grid">
             <dt>Serveur</dt>

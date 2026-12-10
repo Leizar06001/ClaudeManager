@@ -93,7 +93,10 @@ export function CommandPalette({
             run: () => {
               if (action === 'window' && session.window)
                 onSelect({ kind: 'account', hostId: host.id, account: account.name, open: { window: session.window, title } })
-              else if (action === 'ssh' && session.window) openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window))
+              else if (action === 'ssh' && session.window) openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window), {
+                  account: account.name,
+                  sessionId: session.id,
+                })
               else onSelect({ kind: 'account', hostId: host.id, account: account.name })
             },
           })

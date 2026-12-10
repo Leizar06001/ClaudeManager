@@ -488,6 +488,11 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return null
     case 'terminal_scroll':
       return null
+    case 'host_activity':
+      // The demo's servers are older: the app reads the state folders.
+      throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
+    case 'wsl_start':
+      return new Promise((resolve) => setTimeout(() => resolve(null), 600))
     case 'terminal_close':
       terms.delete(args.id as number)
       return null

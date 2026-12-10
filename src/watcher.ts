@@ -9,13 +9,15 @@ import {
   openWindows,
   parseStates,
   type SessionActivity,
+  withAgents,
   setAttention,
   setHostStates,
+  type ActivityState,
   STATE_DIR,
   transition,
   useActivityVersion,
 } from './activity'
-import { api, type RemoteHost, type RemoteSession } from './api'
+import { api, isMissingRoute, type HostActivity, type RemoteHost, type RemoteSession } from './api'
 import { sessionTitle } from './components/SessionsPanel'
 import { useRefreshInterval, useSettings } from './settings'
 
@@ -90,11 +92,19 @@ export function useSessionWatcher(hosts: RemoteHost[]) {
   const activity = useQueries({
     queries: hosts.map((host) => ({
       queryKey: ['activity', host.id],
-      queryFn: async () => {
+      queryFn: async (): Promise<{ names: string[]; states?: Map<string, SessionActivity>; agents: HostActivity['accounts'][string]['agents'] }> => {
+        // The server says it (0.11.0-cm.4), with Claude Code's own view of sessions without hooks.
         try {
-          return (await api.dirsList(host.id, STATE_DIR)).entries.map((entry) => entry.name)
+          const seen = await api.hostActivity(host.id)
+          const states = new Map(seen.sessions.map((each) => [each.sessionId, { state: each.state as ActivityState, at: each.at }]))
+          return { names: [], states, agents: Object.values(seen.accounts).flatMap((account) => account.agents) }
         } catch (error) {
-          if (noStates(error)) return []
+          if (!isMissingRoute(error)) throw error
+        }
+        try {
+          return { names: (await api.dirsList(host.id, STATE_DIR)).entries.map((entry) => entry.name), agents: [] }
+        } catch (error) {
+          if (noStates(error)) return { names: [], agents: [] }
           throw error
         }
       },
@@ -115,10 +125,10 @@ export function useSessionWatcher(hosts: RemoteHost[]) {
       for (const session of sessions[index]?.data ?? []) titles.set(`${host.id}/${session.id}`, { session, host, account })
     })
     hosts.forEach((host, index) => {
-      const names = activity[index]?.data
-      if (!names) return
+      const seen = activity[index]?.data
+      if (!seen) return
       const before = getHostStates(host.id)
-      const now = parseStates(names)
+      const now = withAgents(seen.states ?? parseStates(seen.names), seen.agents, before, Date.now())
       for (const [id, state] of now) {
         const what = before ? transition(before.get(id)?.state, state.state) : null
         // The PC's clock: the host's may be off, and "seen" is the PC's.

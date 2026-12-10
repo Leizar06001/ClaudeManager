@@ -64,7 +64,7 @@ export function RcServersPanel({
                     server.environmentUrl ? { label: 'Ouvrir sur claude.ai', onClick: () => api.openClaudeUrl(server.environmentUrl!) } : null,
                     server.window ? { label: 'Afficher la fenêtre', onClick: () => onOpenWindow({ window: server.window!, title }) } : null,
                     server.window
-                      ? { label: 'Ouvrir dans un terminal', onClick: () => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!)) }
+                      ? { label: 'Ouvrir dans un terminal', onClick: () => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!), { account: ids.account }) }
                       : null,
                     server.window
                       ? { label: 'Ouvrir dans un terminal externe', onClick: () => action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(server.window!))) }
@@ -101,7 +101,7 @@ export function RcServersPanel({
                       icon={SquareTerminal}
                       tone="window"
                       label="Terminal : la fenêtre dans un terminal de l’app"
-                      onClick={() => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!))}
+                      onClick={() => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!), { account: ids.account })}
                     />
                   )}
                   <IconButton icon={CircleStop} tone="stop" label="Arrêter le serveur" disabled={action.busy !== null} onClick={stop} />

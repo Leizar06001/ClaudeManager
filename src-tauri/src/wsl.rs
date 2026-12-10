@@ -229,10 +229,46 @@ fn answers(port: u16) -> bool {
     TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(300)).is_ok()
 }
 
-/// Make sure the distribution runs, so its server answers on `port`: WSL
-/// stops a distribution nothing uses. A process that sleeps in it keeps it
-/// up, also after the app quits, like a server should be (until Windows
-/// restarts or `wsl --shutdown`).
+/// The distribution runs (asking doesn't start it).
+fn running(distro: &str) -> bool {
+    let mut list = Command::new("wsl.exe");
+    list.args(["-l", "--running", "-q"]).stdin(Stdio::null()).stderr(Stdio::null());
+    match crate::ssh::hidden(&mut list).output() {
+        Ok(output) => decode(&output.stdout).lines().any(|line| line.trim() == distro),
+        Err(_) => false,
+    }
+}
+
+/// The server answers on `port`, without starting the distribution: that's
+/// the user's call (« Démarrer »), not the app's when it opens.
+pub fn reach(distro: &str, port: u16) -> AppResult<()> {
+    if answers(port) {
+        return Ok(());
+    }
+    if !running(distro) {
+        return Err(AppError::Remote {
+            code: "wsl_stopped".into(),
+            message: format!("{distro} (WSL) est arrêtée : « Démarrer » la lance."),
+        });
+    }
+    // Just started: its server may be on its way.
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(250));
+        if answers(port) {
+            return Ok(());
+        }
+    }
+    Err(AppError::Remote {
+        code: "offline".into(),
+        message: format!("{distro} (WSL) tourne, mais son serveur ne répond pas sur 127.0.0.1:{port}."),
+    })
+}
+
+/// Start the distribution (the user asked), so its server answers on
+/// `port`: WSL stops a distribution nothing uses, so a process that sleeps
+/// in it keeps it up, also after the app quits, like a server should be
+/// (until Windows restarts or `wsl --shutdown`).
 pub fn wake(distro: &str, port: u16) -> AppResult<()> {
     if answers(port) {
         return Ok(());

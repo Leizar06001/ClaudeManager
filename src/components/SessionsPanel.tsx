@@ -199,7 +199,7 @@ function SessionRow({
   }
   const ssh = () => {
     seen()
-    if (session.window) openInApp(ids.hostId, title, tmuxAttach(session.window))
+    if (session.window) openInApp(ids.hostId, title, tmuxAttach(session.window), { account: ids.account, sessionId: session.id })
   }
   const restart = async () =>
     afterLaunch(await action.run('restart', () => api.sessionRestart({ ...s, trustFolder: false })), title)

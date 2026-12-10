@@ -2,7 +2,7 @@ import { useQueries } from '@tanstack/react-query'
 import { AppWindow, Eye, Globe, SquareTerminal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { api, type RemoteAccount, type RemoteHost, type RemoteSession, type TmuxWindow, tmuxAttach } from '../api'
+import { api, isWslStopped, type RemoteAccount, type RemoteHost, type RemoteSession, type TmuxWindow, tmuxAttach } from '../api'
 import { markSeen, shownActivity, useActivityVersion } from '../activity'
 import { useRefreshInterval, useSettings } from '../settings'
 import { useContextMenu } from './ContextMenu'
@@ -81,7 +81,8 @@ export function Overview({
     const key = row.account.account?.email ?? `${row.account.name} (${row.host.label})`
     groups.set(key, [...(groups.get(key) ?? []), row])
   }
-  const offline = hosts.filter((_, index) => accountQueries[index]?.isError)
+  // A stopped WSL machine isn't unreachable: its badge starts it.
+  const offline = hosts.filter((_, index) => accountQueries[index]?.isError && !isWslStopped(accountQueries[index]?.error))
   useSeenOnLeaveAll(rows.map(({ host, session }) => [host.id, session.id] as const))
 
   if (hosts.length === 0) {
@@ -123,7 +124,7 @@ export function Overview({
                 }
                 const ssh = () => {
                   markSeen(host.id, session.id)
-                  if (session.window) openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window))
+                  if (session.window) openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window), { account: account.name, sessionId: session.id })
                 }
                 const click = clickAction(session, serverTmux, settings.sessionClick)
                 return (

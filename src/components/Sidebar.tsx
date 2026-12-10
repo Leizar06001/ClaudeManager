@@ -50,7 +50,7 @@ export function Sidebar({
       ))}
       {hosts.length === 0 && <p className="muted small pad-x">Aucune machine appairée.</p>}
       <div className="sidebar-foot">
-        <button type="button" onClick={onPair}>
+        <button type="button" className="pair-button" onClick={onPair}>
           + Appairer une machine
         </button>
         <button

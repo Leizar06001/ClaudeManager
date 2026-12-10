@@ -53,6 +53,18 @@ pub async fn wsl_distros() -> AppResult<Option<Vec<crate::wsl::Distro>>> {
         .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
 }
 
+/// Starts a paired WSL machine's distribution (the user asked), and waits
+/// for its server.
+#[tauri::command]
+pub async fn wsl_start(host_id: String) -> AppResult<()> {
+    let host = list()?.find(&host_id)?;
+    let distro = host.wsl_distro.clone().ok_or_else(|| AppError::Validation(format!("{} isn't a WSL machine", host.label)))?;
+    let port = crate::tunnel::remote_port(&host.addresses);
+    tauri::async_runtime::spawn_blocking(move || crate::wsl::wake(&distro, port))
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
+}
+
 /// Opens a console that makes a new WSL distribution, for Claude.
 #[tauri::command]
 pub fn wsl_create(name: String, folder: String) -> AppResult<()> {
@@ -756,6 +768,12 @@ pub async fn host_limits(host_id: String) -> AppResult<serde_json::Value> {
     let command = usage::limits_command(&account_dirs(&list, &host_id).await?)?;
     let stdout = run_remote(&list, &host_id, command, usage::limits_script()).await?;
     Ok(serde_json::from_slice(&stdout)?)
+}
+
+/// What Claude does in each session, as the server sees it (0.11.0-cm.4).
+#[tauri::command]
+pub async fn host_activity(host_id: String) -> AppResult<serde_json::Value> {
+    remote::activity(&list()?, secrets::store(), &host_id).await
 }
 
 /// Disk, memory and load of the host.

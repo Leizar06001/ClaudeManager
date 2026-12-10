@@ -143,6 +143,12 @@ export interface TermFrame {
   alternateScroll: boolean
 }
 
+/** What Claude does on a host (server 0.11.0-cm.4). */
+export interface HostActivity {
+  sessions: { sessionId: string; state: string; at: number }[]
+  accounts: Record<string, { agents: { sessionId: string; status: string | null; state: string | null }[] }>
+}
+
 /** A WSL distribution on this PC. */
 export interface WslDistro {
   name: string
@@ -342,6 +348,11 @@ export interface AppError {
 }
 
 /** The host's server doesn't have this route: older than the fork's version that brought it. */
+/** A WSL machine whose distribution doesn't run (the user starts it). */
+export function isWslStopped(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === 'wsl_stopped'
+}
+
 export function isMissingRoute(error: unknown): boolean {
   const { code, message } = (error ?? {}) as Partial<AppError> & { code?: string }
   return code === 'not_found' && /no such route/i.test(message ?? '')
@@ -411,6 +422,8 @@ export const api = {
   /** null: no WSL on this PC (or not Windows). */
   wslDistros: () => invoke<WslDistro[] | null>('wsl_distros'),
   wslCreate: (name: string, folder: string) => invoke<void>('wsl_create', { name, folder }),
+  /** Start a paired WSL machine's distribution: the user's call, never the app's on its own. */
+  wslStart: (hostId: string) => invoke<void>('wsl_start', { hostId }),
   wslDefaultFolder: (name: string) => invoke<string>('wsl_default_folder', { name }),
   wslInstall: (distro: string) => invoke<void>('wsl_install', { distro }),
   wslPair: (distro: string, user: string | null, label: string | null) =>
@@ -509,6 +522,8 @@ export const api = {
     invoke<Record<string, ClaudeSettings>>('claude_hooks_set', a),
   hostLimits: (hostId: string) => invoke<Record<string, AccountLimits>>('host_limits', { hostId }),
   hostHealth: (hostId: string) => invoke<Health>('host_health', { hostId }),
+  /** What Claude does, as the server sees it (0.11.0-cm.4): the hooks' states, and Claude Code's own per account. */
+  hostActivity: (hostId: string) => invoke<HostActivity>('host_activity', { hostId }),
   hostUsage: (hostId: string, days: number) => invoke<UsageReport>('host_usage', { hostId, days }),
   openDataFolder: () => invoke<void>('open_data_folder'),
   openProjectPage: () => invoke<void>('open_project_page'),

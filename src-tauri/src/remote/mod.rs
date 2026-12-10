@@ -294,10 +294,11 @@ async fn connect(
 /// The host as the client reaches it: through its SSH tunnel, if it has
 /// one, opened if need be (which may wait on ssh).
 async fn through_tunnel(mut host: RemoteHost) -> AppResult<RemoteHost> {
-    // WSL: the distribution has to run for its server to answer.
+    // WSL: the distribution has to run for its server to answer; starting
+    // it is the user's call.
     if let Some(distro) = host.wsl_distro.clone() {
         let port = crate::tunnel::remote_port(&host.addresses);
-        tauri::async_runtime::spawn_blocking(move || crate::wsl::wake(&distro, port))
+        tauri::async_runtime::spawn_blocking(move || crate::wsl::reach(&distro, port))
             .await
             .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
     }
@@ -921,6 +922,12 @@ pub async fn limits(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -
 /// Disk, memory and load.
 pub async fn health(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<crate::usage::Health> {
     get(list, secrets, host_id, "/v1/cm/health", &[]).await
+}
+
+/// What Claude does in each session: the hooks' states, and Claude Code's
+/// own view per account (`claude agents`).
+pub async fn activity(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<serde_json::Value> {
+    get(list, secrets, host_id, "/v1/cm/activity", &[]).await
 }
 
 /// Each account's model, efforts and activity hooks.

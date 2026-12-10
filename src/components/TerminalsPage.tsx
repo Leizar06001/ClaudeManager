@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { Columns2, PanelTopOpen, Rows2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
@@ -11,33 +11,43 @@ import {
   detach,
   focus,
   movePane,
+  moveTab,
   moveToTab,
   openTab,
   resizeSplit,
   split,
   useTerminals,
-  type PaneInfo,
   type Tab,
 } from '../terminal/store'
+import { sessionTitle } from './SessionsPanel'
 import { TerminalPane } from './TerminalPane'
+import { markSeen, shownActivity, useActivityVersion } from '../activity'
+import { ActivityBadge } from './ActivityBadge'
 
-/** Where a dragged pane would land. */
-type Target = { kind: 'pane'; id: string; edge: Edge } | { kind: 'tab'; id: string } | null
+/**
+ * Where a dragged pane would land (a pane's side, a tab), or where a
+ * dragged tab would go among the tabs.
+ */
+type Target = { kind: 'pane'; id: string; edge: Edge } | { kind: 'tab'; id: string } | { kind: 'order'; id: string; after: boolean } | null
 
 interface Drag {
-  paneId: string
+  what: 'pane' | 'tab'
+  id: string
   x: number
   y: number
   target: Target
 }
 
-function paneTitle(info: PaneInfo | undefined): string {
-  if (!info) return ''
-  return info.title && !info.attach ? `${info.label} · ${info.title}` : info.label
+const STATE_TEXT = { question: 'Claude attend ta réponse', done: 'Claude a fini', working: 'Claude travaille' }
+
+/** What a pane shows: its name (a session's, as it is now), its color (its account's). */
+interface Look {
+  label: string
+  color: string | null
 }
 
-function tabTitle(tab: Tab, all: Record<string, PaneInfo>): string {
-  const names = panes(tab.root).map((id) => all[id]?.label.split(' · ').at(-1) ?? '')
+function tabTitle(tab: Tab, looks: (id: string) => Look): string {
+  const names = panes(tab.root).map((id) => looks(id).label.split(' · ').at(-1) ?? '')
   return names.length > 2 ? `${names[0]} + ${names.length - 1}` : names.join(' | ')
 }
 
@@ -59,6 +69,39 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
   const [adding, setAdding] = useState(false)
   const dragging = drag !== null
 
+  // The sessions shown in panes, to keep their names up to date (shared with the other pages).
+  const pairs = [...new Set(Object.values(all).flatMap((info) => (info.sessionId && info.account ? [`${info.hostId}\n${info.account}`] : [])))]
+  const sessionLists = useQueries({
+    queries: pairs.map((pair) => {
+      const [hostId, account] = pair.split('\n')
+      return { queryKey: ['sessions', hostId, account], queryFn: () => api.sessionsList({ hostId, account }), refetchInterval: 10_000 }
+    }),
+  })
+  function looks(id: string): Look {
+    const info = all[id]
+    if (!info) return { label: '', color: null }
+    const host = hosts.data?.find((each) => each.id === info.hostId)
+    const color = (info.account && host?.profiles[info.account]?.color) || null
+    if (info.sessionId && info.account) {
+      const list = sessionLists[pairs.indexOf(`${info.hostId}\n${info.account}`)]?.data
+      const session = list?.find((each) => each.id === info.sessionId)
+      if (session) return { label: `${host?.label ?? info.label.split(' · ')[0]} · ${sessionTitle(session)}`, color }
+    }
+    return { label: info.title && !info.attach ? `${info.label} · ${info.title}` : info.label, color }
+  }
+  // Claude's state in the tab: the one that most needs the user.
+  useActivityVersion()
+  function tabState(tab: Tab): 'question' | 'done' | 'working' | null {
+    const shown = panes(tab.root).flatMap((id) => {
+      const info = all[id]
+      return info?.sessionId ? [shownActivity(info.hostId, info.sessionId)] : []
+    })
+    return (['question', 'done', 'working'] as const).find((state) => shown.includes(state)) ?? null
+  }
+  function tabColor(tab: Tab): string | null {
+    return panes(tab.root).map((id) => looks(id).color).find(Boolean) ?? null
+  }
+
   // The pointer while dragging: what's under it, then the drop.
   useEffect(() => {
     if (!drag) return
@@ -67,7 +110,12 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
       const tab = under?.closest<HTMLElement>('[data-tab]')
       const paneBox = under?.closest<HTMLElement>('[data-pane]')
       let target: Target = null
-      if (tab) target = { kind: 'tab', id: tab.dataset.tab! }
+      if (dragRef.current?.what === 'tab') {
+        if (tab) {
+          const rect = tab.getBoundingClientRect()
+          target = { kind: 'order', id: tab.dataset.tab!, after: event.clientX > rect.left + rect.width / 2 }
+        }
+      } else if (tab) target = { kind: 'tab', id: tab.dataset.tab! }
       else if (paneBox) {
         const rect = paneBox.getBoundingClientRect()
         target = { kind: 'pane', id: paneBox.dataset.pane!, edge: edgeAt(event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height) }
@@ -78,8 +126,9 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     const onUp = () => {
       const before = dragRef.current
       const target = before?.target
-      if (before && target?.kind === 'pane' && target.id !== before.paneId) movePane(before.paneId, target.id, target.edge)
-      if (before && target?.kind === 'tab') moveToTab(before.paneId, target.id)
+      if (before && target?.kind === 'pane' && target.id !== before.id) movePane(before.id, target.id, target.edge)
+      if (before && target?.kind === 'tab') moveToTab(before.id, target.id)
+      if (before && target?.kind === 'order') moveTab(before.id, target.id, target.after)
       setDrag(null)
     }
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setDrag(null)
@@ -93,13 +142,13 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     }
   }, [dragging])
 
-  const startDrag = (paneId: string) => (event: React.PointerEvent) => {
-    if ((event.target as Element).closest('button')) return
+  const startDrag = (what: Drag['what'], id: string) => (event: React.PointerEvent) => {
+    if (event.button !== 0 || (event.target as Element).closest('button')) return
     const start = { x: event.clientX, y: event.clientY }
     const onMove = (move: PointerEvent) => {
       if (Math.hypot(move.clientX - start.x, move.clientY - start.y) < 6) return
       cleanup()
-      setDrag({ paneId, x: move.clientX, y: move.clientY, target: null })
+      setDrag({ what, id, x: move.clientX, y: move.clientY, target: null })
     }
     const cleanup = () => {
       window.removeEventListener('pointermove', onMove)
@@ -113,11 +162,14 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     if (node.kind === 'split') return <SplitView key={node.id} tab={tab} node={node} render={(child) => renderNode(tab, child)} />
     const info = all[node.id]
     if (!info) return null
-    const target = drag?.target?.kind === 'pane' && drag.target.id === node.id && drag.paneId !== node.id ? drag.target.edge : null
+    const target = drag?.target?.kind === 'pane' && drag.target.id === node.id && drag.id !== node.id ? drag.target.edge : null
+    const look = looks(node.id)
     return (
-      <div key={node.id} className={`term-frame${drag?.paneId === node.id ? ' dragged' : ''}`} data-pane={node.id}>
-        <div className="term-bar" onPointerDown={startDrag(node.id)} title="Glisser pour déplacer">
-          <span className="grow ellipsis">{paneTitle(info)}</span>
+      <div key={node.id} className={`term-frame${drag?.what === 'pane' && drag.id === node.id ? ' dragged' : ''}`} data-pane={node.id}>
+        <div className="term-bar" onPointerDown={startDrag('pane', node.id)} title="Glisser pour déplacer">
+          {look.color && <span className="swatch" style={{ background: look.color }} />}
+          <span className="grow ellipsis">{look.label}</span>
+          {info.sessionId && <ActivityBadge hostId={info.hostId} sessionId={info.sessionId} />}
           <button type="button" className="ghost icon" title="Partager à droite" onClick={() => split(node.id, 'right')}>
             <Columns2 size={14} />
           </button>
@@ -137,7 +189,11 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
           info={info}
           focused={tab.focused === node.id && tab.id === active && !hidden}
           inSplit={tab.root.kind === 'split'}
-          onFocus={() => focus(node.id)}
+          onFocus={() => {
+            focus(node.id)
+            // Seen here: « a fini » goes away, as in the lists.
+            if (info.sessionId) markSeen(info.hostId, info.sessionId)
+          }}
         />
         {target && <div className={`term-drop ${target}`} />}
       </div>
@@ -147,29 +203,39 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
   return (
     <div className="terminals" hidden={hidden}>
       <div className="term-tabs">
-        {tabs.map((tab) => (
-          <div
-            key={tab.id}
-            data-tab={tab.id}
-            className={[
-              'term-tab',
-              tab.id === active ? 'active' : '',
-              drag?.target?.kind === 'tab' && drag.target.id === tab.id ? 'drop' : '',
-            ].join(' ')}
-            onMouseDown={(event) => {
-              // The middle button closes (and mustn't start the browser's autoscroll).
-              if (event.button === 1) event.preventDefault()
-              else if (event.button === 0) activate(tab.id)
-            }}
-            onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
-            title="Clic milieu : fermer"
-          >
-            <span className="ellipsis">{tabTitle(tab, all)}</span>
-            <button type="button" className="ghost icon" title="Fermer l’onglet" onClick={() => closeTab(tab.id)}>
-              <X size={12} />
-            </button>
-          </div>
-        ))}
+        {tabs.map((tab) => {
+          const color = tabColor(tab)
+          const order = drag?.target?.kind === 'order' && drag.target.id === tab.id && drag.id !== tab.id ? drag.target : null
+          return (
+            <div
+              key={tab.id}
+              data-tab={tab.id}
+              className={[
+                'term-tab',
+                tab.id === active ? 'active' : '',
+                drag?.target?.kind === 'tab' && drag.target.id === tab.id ? 'drop' : '',
+                order ? (order.after ? 'insert-after' : 'insert-before') : '',
+                drag?.what === 'tab' && drag.id === tab.id ? 'dragged' : '',
+              ].join(' ')}
+              style={color ? ({ '--tab-color': color } as React.CSSProperties) : undefined}
+              onPointerDown={startDrag('tab', tab.id)}
+              onMouseDown={(event) => {
+                // The middle button closes (and mustn't start the browser's autoscroll).
+                if (event.button === 1) event.preventDefault()
+                else if (event.button === 0) activate(tab.id)
+              }}
+              onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
+              title="Clic milieu : fermer"
+            >
+              {color && <span className="swatch" style={{ background: color }} />}
+              <span className="ellipsis">{tabTitle(tab, looks)}</span>
+              {tabState(tab) && <span className={`term-state ${tabState(tab)}`} title={STATE_TEXT[tabState(tab)!]} />}
+              <button type="button" className="ghost icon" title="Fermer l’onglet" onClick={() => closeTab(tab.id)}>
+                <X size={12} />
+              </button>
+            </div>
+          )
+        })}
         <div className="term-add">
           <button type="button" className="ghost" onClick={() => setAdding((open) => !open)} title="Nouveau terminal">
             +
@@ -211,7 +277,7 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
       ))}
       {drag && (
         <div className="term-ghost" style={{ left: drag.x + 12, top: drag.y + 12 }}>
-          {paneTitle(all[drag.paneId])}
+          {drag.what === 'pane' ? looks(drag.id).label : tabTitle(tabs.find((tab) => tab.id === drag.id) ?? tabs[0], looks)}
         </div>
       )}
     </div>

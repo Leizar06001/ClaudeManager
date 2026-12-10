@@ -12,6 +12,9 @@ export interface PaneInfo {
   label: string
   /** A tmux attach command: a session's window instead of a shell. */
   attach: string | null
+  /** The Claude account (its color) and session (its name, kept up to date), for a session's window. */
+  account: string | null
+  sessionId: string | null
   termId: number | null
   /** What the program says it is (OSC title). */
   title: string
@@ -130,9 +133,26 @@ export function updatePane(id: string, change: Partial<PaneInfo>) {
 
 // ---- Tabs and panes ----
 
-function newPane(hostId: string, label: string, attach: string | null): PaneInfo {
+/** Where a session's window comes from. */
+export interface From {
+  account?: string | null
+  sessionId?: string | null
+}
+
+function newPane(hostId: string, label: string, attach: string | null, from: From = {}): PaneInfo {
   listenOnce()
-  return { id: newId('p'), hostId, label, attach, termId: null, title: '', exited: undefined, error: null }
+  return {
+    id: newId('p'),
+    hostId,
+    label,
+    attach,
+    account: from.account ?? null,
+    sessionId: from.sessionId ?? null,
+    termId: null,
+    title: '',
+    exited: undefined,
+    error: null,
+  }
 }
 
 /** What shows the terminals page (the app sets it). */
@@ -142,14 +162,14 @@ export function onShow(callback: () => void) {
 }
 
 /** A terminal in a new tab, and the terminals page shown. */
-export function openInApp(hostId: string, label: string, attach: string | null = null): void {
-  openTab(hostId, label, attach)
+export function openInApp(hostId: string, label: string, attach: string | null = null, from: From = {}): void {
+  openTab(hostId, label, attach, from)
   show?.()
 }
 
 /** A terminal in a new tab. */
-export function openTab(hostId: string, label: string, attach: string | null = null): string {
-  const info = newPane(hostId, label, attach)
+export function openTab(hostId: string, label: string, attach: string | null = null, from: From = {}): string {
+  const info = newPane(hostId, label, attach, from)
   const tab: Tab = { id: newId('t'), root: pane(info.id), focused: info.id }
   set({ tabs: [...state.tabs, tab], active: tab.id, panes: { ...state.panes, [info.id]: info } })
   return tab.id
@@ -186,6 +206,18 @@ export function closePane(id: string): void {
 export function closeTab(tabId: string): void {
   const tab = state.tabs.find((each) => each.id === tabId)
   for (const id of tab ? panes(tab.root) : []) closePane(id)
+}
+
+/** A tab dragged before or after another. */
+export function moveTab(moved: string, target: string, after: boolean): void {
+  if (moved === target) return
+  const tab = state.tabs.find((each) => each.id === moved)
+  if (!tab) return
+  const rest = state.tabs.filter((each) => each.id !== moved)
+  const at = rest.findIndex((each) => each.id === target)
+  if (at < 0) return
+  rest.splice(after ? at + 1 : at, 0, tab)
+  set({ ...state, tabs: rest })
 }
 
 export function activate(tabId: string): void {

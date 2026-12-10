@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { parseStates, transition } from '../../src/activity.ts'
+import { parseStates, transition, withAgents } from '../../src/activity.ts'
 
 test('reads the state folders, the newest per session', () => {
   const states = parseStates([
@@ -26,4 +26,21 @@ test('says when Claude is done or asks, and only on a change', () => {
   assert.equal(transition(undefined, 'idle'), null)
   assert.equal(transition('idle', 'idle'), null)
   assert.equal(transition('idle', 'working'), null)
+})
+
+test("Claude Code's own view fills in the sessions without hooks", () => {
+  const hooks = new Map([['a', { state: 'question', at: 5 }]])
+  const agents = [
+    { sessionId: 'a', status: 'busy', state: null },
+    { sessionId: 'b', status: 'busy', state: null },
+    { sessionId: 'c', status: 'idle', state: 'blocked' },
+    { sessionId: 'd', status: 'idle', state: null },
+  ]
+  const before = new Map([['b', { state: 'working', at: 1 }], ['d', { state: 'working', at: 2 }]])
+  const now = withAgents(hooks, agents, before, 100)
+  // The hooks win; a state kept keeps its time.
+  assert.deepEqual(now.get('a'), { state: 'question', at: 5 })
+  assert.deepEqual(now.get('b'), { state: 'working', at: 1 })
+  assert.deepEqual(now.get('c'), { state: 'question', at: 100 })
+  assert.deepEqual(now.get('d'), { state: 'idle', at: 100 })
 })

@@ -122,7 +122,7 @@ export function WindowDialog({
   }
 
   function terminal() {
-    openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(window))
+    openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(window), { account })
     onClose()
   }
 

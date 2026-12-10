@@ -1293,6 +1293,23 @@ kbd {
 .term-tab.drop {
   outline: 2px solid var(--accent);
 }
+/* La couleur du compte, comme dans la barre de côté. */
+.term-tab[style*='--tab-color'] {
+  box-shadow: inset 0 2px 0 var(--tab-color);
+}
+.term-tab .swatch,
+.term-bar .swatch {
+  flex: none;
+}
+.term-tab.dragged {
+  opacity: 0.45;
+}
+.term-tab.insert-before {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.term-tab.insert-after {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
 .term-tab button.icon,
 .term-bar button.icon {
   padding: 0.1rem;
@@ -1470,4 +1487,36 @@ kbd {
   border: 1px solid var(--border);
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
   font-size: 0.8rem;
+}
+
+/* Appairer une machine : bleu pâle, pour qu'on le voie. */
+.sidebar-foot button.pair-button {
+  background: var(--info-bg);
+  color: var(--info);
+  border-color: transparent;
+  font-weight: 600;
+}
+.sidebar-foot button.pair-button:hover {
+  filter: brightness(0.96);
+}
+/* L'état de Claude sur un onglet de terminal. */
+.term-state {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.term-state.working {
+  background: var(--info);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.term-state.question {
+  background: var(--warn);
+}
+.term-state.done {
+  background: var(--accent);
+}
+.term-bar .badge {
+  font-size: 0.68rem;
+  padding: 0 0.4rem;
 }

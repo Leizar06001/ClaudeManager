@@ -30,6 +30,27 @@ export function parseStates(names: string[]): Map<string, SessionActivity> {
   return out
 }
 
+/**
+ * Pure: what Claude Code itself says (`claude agents`: busy or idle,
+ * blocked when it waits) for the sessions the hooks say nothing about.
+ * A state kept keeps its time; a new one is `now`.
+ */
+export function withAgents(
+  states: Map<string, SessionActivity>,
+  agents: { sessionId: string; status: string | null; state: string | null }[],
+  before: Map<string, SessionActivity> | undefined,
+  now: number,
+): Map<string, SessionActivity> {
+  const out = new Map(states)
+  for (const agent of agents) {
+    if (!agent.sessionId || out.has(agent.sessionId)) continue
+    const state: ActivityState = agent.state === 'blocked' ? 'question' : agent.status === 'busy' ? 'working' : 'idle'
+    const kept = before?.get(agent.sessionId)
+    out.set(agent.sessionId, { state, at: kept?.state === state ? kept.at : now })
+  }
+  return out
+}
+
 /** Pure: whether a change from `before` to `now` means Claude is done, or asks something. */
 export function transition(before: ActivityState | undefined, now: ActivityState): 'done' | 'asks' | null {
   if (!before || before === now) return null
