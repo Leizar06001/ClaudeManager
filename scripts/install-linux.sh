@@ -243,8 +243,9 @@ user_stage() {
   case "$network" in
     lan) say "L'app joindra la machine depuis ton réseau local seulement." ;;
     ssh)
-      say "Mode SSH seulement : l'app passera par un tunnel SSH, en tant que $(id -un)."
-      say "Ce tunnel arrive dans la prochaine version de Claude Manager."
+      say "Mode SSH seulement : dans la fenêtre d'appairage, coche « Par un tunnel SSH »"
+      say "et indique $(id -un)@<l'adresse de cette machine pour ssh> ($(id -un)@$(hostname))."
+      say "Ta clé SSH doit déjà ouvrir ce compte : l'app ouvre le tunnel sans mot de passe."
       ;;
   esac
   if [[ -n "${CM_ADMIN:-}" ]]; then

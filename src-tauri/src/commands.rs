@@ -37,8 +37,30 @@ pub fn pairing_preview(code: String) -> AppResult<PairingPreview> {
 }
 
 #[tauri::command]
-pub async fn host_pair(code: String, label: Option<String>) -> AppResult<RemoteHost> {
-    remote::pair(&list()?, secrets::store(), &code, label).await
+pub async fn host_pair(
+    code: String,
+    label: Option<String>,
+    over_ssh: Option<remote::PairOverSsh>,
+) -> AppResult<RemoteHost> {
+    remote::pair(&list()?, secrets::store(), &code, label, over_ssh).await
+}
+
+/// The address ssh uses for the host (`None`: its name).
+#[tauri::command]
+pub fn host_set_ssh_host(host_id: String, ssh_host: Option<String>) -> AppResult<RemoteHost> {
+    remote::set_ssh_host(&list()?, &host_id, ssh_host.as_deref())
+}
+
+/// The port on this computer where the host's SSH tunnel ends, if it's open.
+#[tauri::command]
+pub fn host_tunnel_port(host_id: String) -> Option<u16> {
+    crate::tunnel::running(&host_id)
+}
+
+/// Through an SSH tunnel to the server's port on the host (`None`: directly).
+#[tauri::command]
+pub fn host_set_tunnel(host_id: String, port: Option<u16>) -> AppResult<RemoteHost> {
+    remote::set_tunnel(&list()?, &host_id, port)
 }
 
 #[tauri::command]

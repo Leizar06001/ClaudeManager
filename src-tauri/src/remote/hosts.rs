@@ -47,6 +47,14 @@ pub struct RemoteHost {
     /// How ssh gets in: with a key, or through Tailscale SSH.
     #[serde(default)]
     pub ssh_via: SshVia,
+    /// The address ssh uses, when the host's name doesn't do (`None`: its
+    /// name).
+    #[serde(default)]
+    pub ssh_host: Option<String>,
+    /// The server listens on the host itself only: the app goes through an
+    /// SSH tunnel to this port there.
+    #[serde(default)]
+    pub tunnel_port: Option<u16>,
 }
 
 /// How ssh gets into a host.
@@ -193,6 +201,8 @@ mod tests {
             ssh_user: None,
             ssh_key: None,
             ssh_via: Default::default(),
+            ssh_host: None,
+            tunnel_port: None,
         }
     }
 

@@ -23,6 +23,8 @@ const hosts: RemoteHost[] = [
     sshUser: null,
     sshKey: null,
     sshVia: 'key',
+    sshHost: null,
+    tunnelPort: null,
   },
   {
     id: 'h2',
@@ -37,6 +39,8 @@ const hosts: RemoteHost[] = [
     sshUser: 'ubuntu',
     sshKey: null,
     sshVia: 'key',
+    sshHost: null,
+    tunnelPort: null,
   },
 ]
 
@@ -377,6 +381,18 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         addresses: ['100.101.102.103:7443', 'atelier.tail1234.ts.net:7443'],
         fingerprint: 'ab'.repeat(32),
       }
+    case 'host_set_ssh_host': {
+      const host = hosts.find((candidate) => candidate.id === args.hostId)!
+      host.sshHost = (args.sshHost as string | null) ?? null
+      return host
+    }
+    case 'host_set_tunnel': {
+      const host = hosts.find((candidate) => candidate.id === args.hostId)!
+      host.tunnelPort = (args.port as number | null) ?? null
+      return host
+    }
+    case 'host_tunnel_port':
+      return hosts.find((candidate) => candidate.id === args.hostId)?.tunnelPort ? 52811 : null
     case 'host_set_ssh_key': {
       const host = hosts.find((candidate) => candidate.id === args.hostId)!
       host.sshKey = (args.key as string | null) ?? null

@@ -96,6 +96,19 @@ try {
   await sshCard.getByRole('button', { name: 'revenir à la clé' }).click()
   await sshCard.getByRole('button', { name: 'passer à Tailscale SSH…' }).waitFor()
 
+  // Through an SSH tunnel, and back; another address for ssh.
+  page.once('dialog', (dialog) => void dialog.accept())
+  await sshCard.getByRole('button', { name: 'passer par un tunnel SSH…' }).click()
+  await sshCard.getByText(/ouvert ici sur 127\.0\.0\.1:52811/).waitFor()
+  await shot('02g-tunnel')
+  page.once('dialog', (dialog) => void dialog.accept())
+  await sshCard.getByRole('button', { name: 'y aller en direct…' }).click()
+  await sshCard.getByRole('button', { name: 'passer par un tunnel SSH…' }).waitFor()
+  await sshCard.locator('dd', { hasText: 'par défaut : atelier' }).getByRole('button', { name: 'modifier' }).click()
+  await sshCard.getByPlaceholder('atelier').fill('192.168.1.20')
+  await sshCard.getByRole('button', { name: 'Enregistrer' }).click()
+  await sshCard.getByText('192.168.1.20', { exact: true }).waitFor()
+
   // Security as the machine says it, the PCs that drive it, pairing another.
   const securityCard = page.locator('section.card', { hasText: 'PC qui pilotent cette machine' })
   await securityCard.getByText('claude, sans sudo').waitFor()
@@ -266,6 +279,16 @@ try {
   await page.locator('textarea').selectText()
   await page.locator('textarea').click({ button: 'right' })
   await shot('09-menu-field')
+  await page.keyboard.press('Escape')
+
+  // Pairing through an SSH tunnel: it asks where ssh goes, and checks it.
+  await page.getByText('Par un tunnel SSH').click()
+  const sshField = page.getByPlaceholder(/utilisateur@machine/)
+  await sshField.fill('claude@atelier; rm')
+  await page.getByText('Forme attendue').waitFor()
+  await sshField.fill('claude@192.168.1.20')
+  if (await page.getByText('Forme attendue').count()) failures.push('a plain user@IP is refused')
+  await shot('09b-pair-ssh')
 } finally {
   await browser.close()
   vite.kill()

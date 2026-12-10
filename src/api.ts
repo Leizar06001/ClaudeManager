@@ -21,6 +21,10 @@ export interface RemoteHost {
   sshKey: string | null
   /** How ssh gets in: with a key, or through Tailscale SSH. */
   sshVia: 'key' | 'tailscale'
+  /** The address ssh uses (null: the host's name). */
+  sshHost: string | null
+  /** The server listens on the host itself only: through an SSH tunnel to this port there. */
+  tunnelPort: number | null
 }
 
 export interface SshKey {
@@ -347,7 +351,11 @@ type HAS = HA & { sessionId: string }
 export const api = {
   hostsList: () => invoke<RemoteHost[]>('hosts_list'),
   pairingPreview: (code: string) => invoke<PairingPreview>('pairing_preview', { code }),
-  hostPair: (code: string, label: string | null) => invoke<RemoteHost>('host_pair', { code, label }),
+  hostPair: (code: string, label: string | null, overSsh: { user: string | null; host: string } | null = null) =>
+    invoke<RemoteHost>('host_pair', { code, label, overSsh }),
+  hostSetSshHost: (hostId: string, sshHost: string | null) => invoke<RemoteHost>('host_set_ssh_host', { hostId, sshHost }),
+  hostSetTunnel: (hostId: string, port: number | null) => invoke<RemoteHost>('host_set_tunnel', { hostId, port }),
+  hostTunnelPort: (hostId: string) => invoke<number | null>('host_tunnel_port', { hostId }),
   hostRename: (hostId: string, label: string) => invoke<RemoteHost>('host_rename', { hostId, label }),
   hostRemove: (hostId: string) => invoke<void>('host_remove', { hostId }),
   hostSetSshUser: (hostId: string, user: string | null) => invoke<RemoteHost>('host_set_ssh_user', { hostId, user }),

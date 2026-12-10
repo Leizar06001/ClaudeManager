@@ -14,6 +14,9 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
   const [previewError, setPreviewError] = useState<string | null>(null)
   const action = useAction()
   const [copied, setCopied] = useState(false)
+  const [overSsh, setOverSsh] = useState(false)
+  const [sshTarget, setSshTarget] = useState('')
+  const target = parseTarget(sshTarget)
 
   async function copyInstall() {
     try {
@@ -38,7 +41,9 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
   }
 
   async function pair() {
-    const host = await action.run('pair', () => api.hostPair(code.trim(), label.trim() || null))
+    const host = await action.run('pair', () =>
+      api.hostPair(code.trim(), label.trim() || null, overSsh && target ? target : null),
+    )
     if (host) onPaired(host)
   }
 
@@ -76,6 +81,25 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
           <p className="small muted">Vérifie qu'elle correspond à celle affichée par le serveur.</p>
         </div>
       )}
+      <label className="row small">
+        <input type="checkbox" checked={overSsh} onChange={(e) => setOverSsh(e.target.checked)} />
+        <span>
+          <strong>Par un tunnel SSH</strong> : la machine a été installée en mode « SSH seulement », son serveur n'écoute
+          qu'elle-même. L'app ouvre un tunnel SSH (par clé) à chaque fois qu'elle en a besoin.
+        </span>
+      </label>
+      {overSsh && (
+        <label className="field">
+          Connexion SSH
+          <input
+            value={sshTarget}
+            onChange={(e) => setSshTarget(e.target.value)}
+            placeholder="utilisateur@machine (l'adresse que tu donnes à ssh)"
+            spellCheck={false}
+          />
+          {sshTarget.trim() && !target && <span className="error small">Forme attendue : utilisateur@machine, ou machine.</span>}
+        </label>
+      )}
       <label className="field">
         Nom (facultatif)
         <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="nom de la machine par défaut" />
@@ -85,10 +109,21 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
         <button type="button" className="ghost" onClick={onClose}>
           Annuler
         </button>
-        <button type="button" className="primary" disabled={!preview || action.busy !== null} onClick={pair}>
+        <button
+          type="button"
+          className="primary"
+          disabled={!preview || action.busy !== null || (overSsh && !target)}
+          onClick={pair}
+        >
           {action.busy ? 'Appairage…' : 'Appairer'}
         </button>
       </div>
     </Modal>
   )
+}
+
+/** `user@host` or `host`, as ssh takes them; null when it isn't one. */
+export function parseTarget(text: string): { user: string | null; host: string } | null {
+  const match = /^(?:([a-z_][a-z0-9_.-]{0,31})@)?([A-Za-z0-9][A-Za-z0-9.-]{0,252}|[0-9a-fA-F:]+)$/.exec(text.trim())
+  return match ? { user: match[1] ?? null, host: match[2] } : null
 }

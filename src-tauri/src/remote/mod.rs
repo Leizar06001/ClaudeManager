@@ -61,6 +61,16 @@ fn this_computer() -> String {
         .unwrap_or_else(|| "claude-manager".into())
 }
 
+/// Pairing with a host whose server listens on the host itself only:
+/// through an SSH tunnel to it, logging in as `user` (ssh's default when
+/// `None`) at `host`.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairOverSsh {
+    pub user: Option<String>,
+    pub host: String,
+}
+
 /// Pair with the host a code names: trade its secret for a token over a
 /// connection pinned to its certificate, keep the token in `secrets`, and
 /// add (or, when already paired with that certificate, refresh) the host.
@@ -69,8 +79,17 @@ pub async fn pair(
     secrets: &dyn SecretStore,
     code: &str,
     label: Option<String>,
+    over_ssh: Option<PairOverSsh>,
 ) -> AppResult<RemoteHost> {
     let code = read_code(code)?;
+    if let Some(over) = &over_ssh {
+        if !crate::ssh::ssh_host_ok(over.host.trim()) {
+            return Err(AppError::Validation(format!("{:?} isn't a host name or an IP address", over.host)));
+        }
+        if over.user.as_deref().is_some_and(|user| !ssh_user_ok(user)) {
+            return Err(AppError::Validation("that isn't a Linux user name".into()));
+        }
+    }
     let existing = list
         .load()?
         .into_iter()
@@ -92,14 +111,27 @@ pub async fn pair(
             .as_ref()
             .map(|host| host.profiles.clone())
             .unwrap_or_default(),
-        ssh_user: existing.as_ref().and_then(|host| host.ssh_user.clone()),
+        ssh_user: match &over_ssh {
+            Some(over) => over.user.clone(),
+            None => existing.as_ref().and_then(|host| host.ssh_user.clone()),
+        },
         ssh_key: existing.as_ref().and_then(|host| host.ssh_key.clone()),
         ssh_via: existing.as_ref().map(|host| host.ssh_via).unwrap_or_default(),
+        ssh_host: match &over_ssh {
+            Some(over) => Some(over.host.trim().to_owned()),
+            None => existing.as_ref().and_then(|host| host.ssh_host.clone()),
+        },
+        tunnel_port: match &over_ssh {
+            Some(_) => Some(crate::tunnel::remote_port(&code.hosts)),
+            None => existing.as_ref().and_then(|host| host.tunnel_port),
+        },
     };
+    // A tunnel opened for an earlier pairing goes to an old address.
+    crate::tunnel::close(&candidate.id);
     let Answer {
         value: paired,
         address,
-    } = HostClient::new(candidate.clone(), None)?
+    } = HostClient::new(through_tunnel(candidate.clone()).await?, None)?
         .post::<_, PairResponse>(
             "/v1/pair",
             &PairRequest {
@@ -124,7 +156,7 @@ pub async fn pair(
     if let Err(error) = secrets.set(&host.id, &paired.token) {
         // Without the token this pairing is useless; don't leave the server
         // holding a client that can never come back.
-        if let Ok(client) = HostClient::new(host.clone(), Some(paired.token)) {
+        if let Ok(client) = HostClient::new(through_tunnel(host.clone()).await?, Some(paired.token)) {
             let _ = client.delete("/v1/clients/self").await;
         }
         return Err(error);
@@ -140,12 +172,34 @@ pub async fn pair(
 /// Forget a host: tell it this client is gone (best effort: it may be off),
 /// then drop the token and the entry.
 pub async fn remove(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<()> {
-    if let Ok((_, client)) = connect(list, secrets, host_id) {
+    if let Ok((_, client)) = connect(list, secrets, host_id).await {
         let _ = client.delete("/v1/clients/self").await;
     }
+    crate::tunnel::close(host_id);
     secrets.delete(host_id)?;
     list.remove(host_id)?;
     Ok(())
+}
+
+/// Set (or clear) the address ssh uses for the host.
+pub fn set_ssh_host(list: &HostList, host_id: &str, ssh_host: Option<&str>) -> AppResult<RemoteHost> {
+    let ssh_host = ssh_host.map(str::trim).filter(|name| !name.is_empty());
+    if let Some(name) = ssh_host {
+        if !crate::ssh::ssh_host_ok(name) {
+            return Err(AppError::Validation(format!("{name:?} isn't a host name or an IP address")));
+        }
+    }
+    crate::tunnel::close(host_id);
+    list.update(host_id, |host| host.ssh_host = ssh_host.map(str::to_owned))
+}
+
+/// Go through an SSH tunnel to the server's port on the host, or not.
+pub fn set_tunnel(list: &HostList, host_id: &str, port: Option<u16>) -> AppResult<RemoteHost> {
+    if port == Some(0) {
+        return Err(AppError::Validation("port 0".into()));
+    }
+    crate::tunnel::close(host_id);
+    list.update(host_id, |host| host.tunnel_port = port)
 }
 
 pub fn rename(list: &HostList, host_id: &str, label: &str) -> AppResult<RemoteHost> {
@@ -188,7 +242,7 @@ pub fn ssh_user_ok(user: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
 }
 
-fn connect(
+async fn connect(
     list: &HostList,
     secrets: &dyn SecretStore,
     host_id: &str,
@@ -203,13 +257,28 @@ fn connect(
             ),
         )
     })?;
-    let client = HostClient::new(host.clone(), Some(token))?;
+    let client = HostClient::new(through_tunnel(host.clone()).await?, Some(token))?;
     Ok((host, client))
 }
 
-/// Note which address answered, so it's tried first next time.
+/// The host as the client reaches it: through its SSH tunnel, if it has
+/// one, opened if need be (which may wait on ssh).
+async fn through_tunnel(mut host: RemoteHost) -> AppResult<RemoteHost> {
+    if let Some(port) = host.tunnel_port {
+        let for_ssh = host.clone();
+        let address = tauri::async_runtime::spawn_blocking(move || crate::tunnel::address(&for_ssh, port))
+            .await
+            .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
+        host.addresses = vec![address];
+        host.last_good_address = None;
+    }
+    Ok(host)
+}
+
+/// Note which address answered, so it's tried first next time. Through a
+/// tunnel, the address is the tunnel's, of no use next time.
 fn remember(list: &HostList, host: &RemoteHost, address: &str) {
-    if host.last_good_address.as_deref() != Some(address) {
+    if host.tunnel_port.is_none() && host.last_good_address.as_deref() != Some(address) {
         let _ = list.update(&host.id, |saved| {
             saved.last_good_address = Some(address.to_owned())
         });
@@ -223,7 +292,7 @@ async fn get<T: serde::de::DeserializeOwned>(
     path: &str,
     query: &[(&str, &str)],
 ) -> AppResult<T> {
-    let (host, client) = connect(list, secrets, host_id)?;
+    let (host, client) = connect(list, secrets, host_id).await?;
     let answer = client.get(path, query).await?;
     remember(list, &host, &answer.address);
     Ok(answer.value)
@@ -236,7 +305,7 @@ async fn post<B: Serialize, T: serde::de::DeserializeOwned>(
     path: &str,
     body: &B,
 ) -> AppResult<T> {
-    let (host, client) = connect(list, secrets, host_id)?;
+    let (host, client) = connect(list, secrets, host_id).await?;
     let answer = client.post(path, body).await?;
     remember(list, &host, &answer.address);
     Ok(answer.value)
@@ -249,7 +318,7 @@ pub async fn set_settings(
     host_id: &str,
     settings: &HostSettings,
 ) -> AppResult<HostSettings> {
-    let (host, client) = connect(list, secrets, host_id)?;
+    let (host, client) = connect(list, secrets, host_id).await?;
     let answer = client.put("/v1/settings", settings).await?;
     remember(list, &host, &answer.address);
     Ok(answer.value)
@@ -532,7 +601,7 @@ pub async fn delete_archive(
     archive: &str,
 ) -> AppResult<DeleteArchiveResult> {
     let path = archive_path(account, session_id, archive)?;
-    let (host, client) = connect(list, secrets, host_id)?;
+    let (host, client) = connect(list, secrets, host_id).await?;
     let answer = client.delete_for(&path).await?;
     remember(list, &host, &answer.address);
     Ok(answer.value)
@@ -566,7 +635,7 @@ pub async fn delete_account(
     account: &str,
 ) -> AppResult<DeletedAccount> {
     let path = format!("/v1/accounts/{}", account_segment(account)?);
-    let (host, client) = connect(list, secrets, host_id)?;
+    let (host, client) = connect(list, secrets, host_id).await?;
     let answer = client.delete_for(&path).await?;
     remember(list, &host, &answer.address);
     // The profile goes with it.
@@ -709,7 +778,7 @@ pub async fn submit_login(
     code: &str,
 ) -> AppResult<RemoteAccount> {
     let path = format!("/v1/logins/{}/code", login_segment(login_id)?);
-    let (host, client) = connect(list, secrets, host_id)?;
+    let (host, client) = connect(list, secrets, host_id).await?;
     let answer = client
         .patient(SUBMIT_LOGIN_TIMEOUT)
         .post(
@@ -730,7 +799,7 @@ pub async fn cancel_login(
     login_id: &str,
 ) -> AppResult<()> {
     let path = format!("/v1/logins/{}", login_segment(login_id)?);
-    let (_, client) = connect(list, secrets, host_id)?;
+    let (_, client) = connect(list, secrets, host_id).await?;
     client.delete(&path).await.map(|_| ())
 }
 
@@ -788,7 +857,7 @@ pub async fn revoke_client(list: &HostList, secrets: &dyn SecretStore, host_id: 
     if !id_ok {
         return Err(AppError::Validation(format!("{client_id:?} isn't a client id")));
     }
-    let (host, client) = connect(list, secrets, host_id)?;
+    let (host, client) = connect(list, secrets, host_id).await?;
     let answer = client.delete(&format!("/v1/cm/clients/{client_id}")).await?;
     remember(list, &host, &answer.address);
     Ok(())

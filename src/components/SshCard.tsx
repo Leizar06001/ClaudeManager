@@ -113,6 +113,16 @@ export function SshCard({ host, home }: { host: RemoteHost; home: string | undef
           )}
         </dd>
 
+        <dt>Adresse</dt>
+        <dd>
+          <Address host={host} />
+        </dd>
+
+        <dt>Serveur</dt>
+        <dd>
+          <Tunnel host={host} />
+        </dd>
+
         <dt>Méthode</dt>
         <dd>
           <Method host={host} onChange={() => void probe.refetch()} />
@@ -384,6 +394,95 @@ function Method({ host, onChange }: { host: RemoteHost; onChange: () => void }) 
           </div>
         </div>
       )}
+      <ErrorText error={action.error} />
+    </>
+  )
+}
+
+/** The address ssh uses: the host's name, unless told otherwise. */
+function Address({ host }: { host: RemoteHost }) {
+  const [editing, setEditing] = useState<string | null>(null)
+  const action = useAction()
+
+  async function save() {
+    if (editing === null) return
+    if (await action.run('address', () => api.hostSetSshHost(host.id, editing.trim() || null))) setEditing(null)
+  }
+
+  if (host.sshVia === 'tailscale') return <span className="muted">son adresse Tailscale</span>
+  if (editing !== null)
+    return (
+      <form
+        className="inline-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+      >
+        <input value={editing} onChange={(e) => setEditing(e.target.value)} placeholder={host.hostname} autoFocus />
+        <button type="submit" className="primary">
+          Enregistrer
+        </button>
+        <button type="button" className="ghost" onClick={() => setEditing(null)}>
+          Annuler
+        </button>
+        <ErrorText error={action.error} />
+      </form>
+    )
+  return (
+    <>
+      {host.sshHost ? (
+        <code>{host.sshHost}</code>
+      ) : (
+        <span className="muted">
+          par défaut : <code>{host.hostname}</code>
+        </span>
+      )}{' '}
+      <button type="button" className="link" onClick={() => setEditing(host.sshHost ?? '')}>
+        modifier
+      </button>
+    </>
+  )
+}
+
+/** How the app reaches the host's server: directly, or through an SSH tunnel it opens. */
+function Tunnel({ host }: { host: RemoteHost }) {
+  const action = useAction()
+  const open = useQuery({
+    queryKey: ['tunnelPort', host.id],
+    queryFn: () => api.hostTunnelPort(host.id),
+    enabled: host.tunnelPort !== null,
+    refetchInterval: 10_000,
+  })
+
+  async function change(port: number | null) {
+    const what =
+      port === null
+        ? `Joindre le serveur de ${host.label} directement (Tailscale ou réseau local), sans tunnel SSH ?`
+        : `Passer par un tunnel SSH pour joindre le serveur de ${host.label} (installé en mode « SSH seulement », port ${port}) ?`
+    if (window.confirm(what)) await action.run('tunnel', () => api.hostSetTunnel(host.id, port))
+  }
+
+  if (host.tunnelPort === null)
+    return (
+      <>
+        <span>en direct</span>{' '}
+        <button type="button" className="link" onClick={() => change(7443)} disabled={action.busy !== null}>
+          passer par un tunnel SSH…
+        </button>
+        <ErrorText error={action.error} />
+      </>
+    )
+  return (
+    <>
+      <Badge tone="ok">par un tunnel SSH</Badge>{' '}
+      <span className="small muted">
+        vers le port {host.tunnelPort} de la machine, qui n’écoute qu’elle-même
+        {open.data ? ` · ouvert ici sur 127.0.0.1:${open.data}` : ' · s’ouvre au besoin'}
+      </span>{' '}
+      <button type="button" className="link" onClick={() => change(null)} disabled={action.busy !== null}>
+        y aller en direct…
+      </button>
       <ErrorText error={action.error} />
     </>
   )

@@ -175,19 +175,14 @@ pub fn tailscale_address(addresses: &[String]) -> Option<String> {
 /// `user@host`, checked. Through Tailscale SSH, the host's tailnet address.
 fn target(host: &RemoteHost, user: Option<&str>) -> AppResult<String> {
     let name = match host.ssh_via {
-        SshVia::Key => host.hostname.clone(),
+        SshVia::Key => host.ssh_host.clone().unwrap_or_else(|| host.hostname.clone()),
         SshVia::Tailscale => tailscale_address(&host.addresses).ok_or_else(|| {
             AppError::Validation(
                 "pas d'adresse Tailscale pour cette machine : appaire-la par son adresse Tailscale".into(),
             )
         })?,
     };
-    let name_ok = !name.is_empty()
-        && name.len() <= 253
-        && !name.starts_with(['-', '.'])
-        && (name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
-            || name.parse::<std::net::Ipv6Addr>().is_ok());
-    if !name_ok {
+    if !ssh_host_ok(&name) {
         return Err(AppError::Validation(format!("{name:?} isn't a host name")));
     }
     match user {
@@ -233,6 +228,23 @@ pub(crate) fn hidden(command: &mut Command) -> &mut Command {
     command
 }
 
+/// What ssh needs to log into the host: its options and `-- user@host`.
+pub fn login_words(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppResult<Vec<String>> {
+    let key = key_for(host, settings)?;
+    let mut words = base_options(key.as_deref(), settings);
+    words.extend(["--".to_owned(), target(host, user)?]);
+    Ok(words)
+}
+
+/// Pure: an address ssh can be given, as a host name or an IP.
+pub fn ssh_host_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 253
+        && !name.starts_with(['-', '.'])
+        && (name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+            || name.parse::<std::net::Ipv6Addr>().is_ok())
+}
+
 /// Try to get in without asking anything (`BatchMode`).
 pub fn probe(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppResult<SshAccess> {
     let key = key_for(host, settings)?;
@@ -268,7 +280,7 @@ pub fn run_batch(
 
 /// How long Tailscale may wait for the user to sign in again before ssh is
 /// given up on.
-const CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(9 * 60);
+pub const CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(9 * 60);
 
 /// Run ssh with `input` on its stdin, watching what it says: when Tailscale
 /// SSH asks to sign in again (check mode), the app is told, with the page

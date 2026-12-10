@@ -6,6 +6,7 @@ mod remote;
 mod settings;
 mod ssh;
 mod ssh_agent;
+mod tunnel;
 mod tailscale;
 mod usage;
 
@@ -79,6 +80,9 @@ pub fn run() {
             commands::host_clients,
             commands::host_client_revoke,
             commands::host_pairing_code,
+            commands::host_set_ssh_host,
+            commands::host_set_tunnel,
+            commands::host_tunnel_port,
             commands::settings_get,
             commands::settings_set,
             commands::open_data_folder,
@@ -96,6 +100,12 @@ pub fn run() {
             commands::open_in_claude,
             commands::open_claude_url,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Claude Manager");
+        .build(tauri::generate_context!())
+        .expect("error while building Claude Manager")
+        .run(|_, event| {
+            // The SSH tunnels close with the app.
+            if let tauri::RunEvent::Exit = event {
+                tunnel::close_all();
+            }
+        });
 }
