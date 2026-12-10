@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
-use crate::remote::hosts::RemoteHost;
+use crate::remote::hosts::{RemoteHost, SshVia};
 use crate::settings::Settings;
 
 /// A key pair in `~/.ssh`.
@@ -145,27 +145,64 @@ pub fn generate_key() -> AppResult<SshKey> {
         .ok_or_else(|| AppError::NotFound("the new key".into()))
 }
 
-/// `user@host`, checked.
+/// The host part of `host:port`, `[v6]:port` or a bare host.
+fn host_part(address: &str) -> &str {
+    if let Some(rest) = address.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or(rest);
+    }
+    match address.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        _ => address,
+    }
+}
+
+/// Pure: the host's address on the tailnet, where Tailscale SSH answers:
+/// its 100.x address, else its MagicDNS name, else its fd7a:115c:a1e0:: one.
+pub fn tailscale_address(addresses: &[String]) -> Option<String> {
+    let hosts: Vec<&str> = addresses.iter().map(|address| host_part(address)).collect();
+    let v4 = hosts.iter().find(|host| {
+        host.parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|ip| ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]))
+    });
+    let name = hosts.iter().find(|host| host.to_ascii_lowercase().ends_with(".ts.net"));
+    let v6 = hosts.iter().find(|host| {
+        host.parse::<std::net::Ipv6Addr>()
+            .is_ok_and(|ip| ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0])
+    });
+    v4.or(name).or(v6).map(|host| (*host).to_owned())
+}
+
+/// `user@host`, checked. Through Tailscale SSH, the host's tailnet address.
 fn target(host: &RemoteHost, user: Option<&str>) -> AppResult<String> {
-    let hostname_ok = !host.hostname.is_empty()
-        && host.hostname.len() <= 253
-        && !host.hostname.starts_with(['-', '.'])
-        && host
-            .hostname
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
-    if !hostname_ok {
-        return Err(AppError::Validation(format!("{:?} isn't a host name", host.hostname)));
+    let name = match host.ssh_via {
+        SshVia::Key => host.hostname.clone(),
+        SshVia::Tailscale => tailscale_address(&host.addresses).ok_or_else(|| {
+            AppError::Validation(
+                "pas d'adresse Tailscale pour cette machine : appaire-la par son adresse Tailscale".into(),
+            )
+        })?,
+    };
+    let name_ok = !name.is_empty()
+        && name.len() <= 253
+        && !name.starts_with(['-', '.'])
+        && (name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+            || name.parse::<std::net::Ipv6Addr>().is_ok());
+    if !name_ok {
+        return Err(AppError::Validation(format!("{name:?} isn't a host name")));
     }
     match user {
-        Some(user) if crate::remote::ssh_user_ok(user) => Ok(format!("{user}@{}", host.hostname)),
+        Some(user) if crate::remote::ssh_user_ok(user) => Ok(format!("{user}@{name}")),
         Some(user) => Err(AppError::Validation(format!("{user:?} isn't a user name"))),
-        None => Ok(host.hostname.clone()),
+        None => Ok(name),
     }
 }
 
 /// The key to use for `host`: its own, else the app's default, else ssh's.
+/// None through Tailscale SSH, which takes no key.
 fn key_for(host: &RemoteHost, settings: &Settings) -> AppResult<Option<String>> {
+    if host.ssh_via == SshVia::Tailscale {
+        return Ok(None);
+    }
     host.ssh_key
         .clone()
         .or_else(|| settings.default_ssh_key.clone())
@@ -206,11 +243,8 @@ pub fn probe(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppR
     command
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=6"])
         .args(base_options(key.as_deref(), settings))
-        .args(["--", &target(host, user)?, "true"])
-        .stdin(Stdio::null());
-    let output = hidden(&mut command)
-        .output()
-        .map_err(|err| AppError::Io(std::io::Error::other(format!("ssh: {err}. Is OpenSSH installed?"))))?;
+        .args(["--", &target(host, user)?, "true"]);
+    let output = run_watched(host, &mut command, &[])?;
     Ok(access(output.status.success(), &String::from_utf8_lossy(&output.stderr)))
 }
 
@@ -222,24 +256,134 @@ pub fn run_batch(
     remote: &str,
     input: &[u8],
 ) -> AppResult<std::process::Output> {
-    use std::io::Write;
     crate::ssh_agent::lock_expired();
     let key = key_for(host, settings)?;
     let mut command = Command::new("ssh");
     command
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"])
         .args(base_options(key.as_deref(), settings))
-        .args(["--", &target(host, user)?, remote])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = hidden(&mut command)
+        .args(["--", &target(host, user)?, remote]);
+    run_watched(host, &mut command, input)
+}
+
+/// How long Tailscale may wait for the user to sign in again before ssh is
+/// given up on.
+const CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(9 * 60);
+
+/// Run ssh with `input` on its stdin, watching what it says: when Tailscale
+/// SSH asks to sign in again (check mode), the app is told, with the page
+/// to open, and ssh waits for it (at most [`CHECK_WAIT`]).
+fn run_watched(host: &RemoteHost, command: &mut Command, input: &[u8]) -> AppResult<std::process::Output> {
+    use std::io::{BufRead, Read, Write};
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = hidden(command)
         .spawn()
         .map_err(|err| AppError::Io(std::io::Error::other(format!("ssh: {err}. Is OpenSSH installed?"))))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(input)?;
+    let mut stdin = child.stdin.take();
+    let mut stdout = child.stdout.take().expect("piped");
+    let stderr = child.stderr.take().expect("piped");
+    let asked = std::sync::atomic::AtomicBool::new(false);
+    let result = std::thread::scope(|scope| {
+        let input_done = scope.spawn(move || {
+            if let Some(stdin) = stdin.as_mut() {
+                let _ = stdin.write_all(input);
+            }
+            drop(stdin);
+        });
+        let out = scope.spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = stdout.read_to_end(&mut bytes);
+            bytes
+        });
+        let asked = &asked;
+        let err = scope.spawn(move || {
+            let mut said = Vec::new();
+            let mut reader = std::io::BufReader::new(stderr);
+            let mut line = Vec::new();
+            while reader.read_until(b'\n', &mut line).unwrap_or(0) > 0 {
+                if let Some(url) = check_url(&String::from_utf8_lossy(&line)) {
+                    asked.store(true, std::sync::atomic::Ordering::Relaxed);
+                    events::check(host, &url);
+                }
+                said.append(&mut line);
+            }
+            said
+        });
+        let mut asked_at = None;
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if asked.load(std::sync::atomic::Ordering::Relaxed) {
+                let since = *asked_at.get_or_insert_with(std::time::Instant::now);
+                if since.elapsed() > CHECK_WAIT {
+                    let _ = child.kill();
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        let _ = input_done.join();
+        let stdout = out.join().unwrap_or_default();
+        let stderr = err.join().unwrap_or_default();
+        Ok::<_, AppError>(std::process::Output { status, stdout, stderr })
+    });
+    if asked.load(std::sync::atomic::Ordering::Relaxed) {
+        events::check_done(host);
     }
-    Ok(child.wait_with_output()?)
+    result
+}
+
+/// Pure: the page Tailscale SSH asks to open, in a line ssh printed: "To
+/// authenticate, visit: https://login.tailscale.com/a/…".
+pub fn check_url(line: &str) -> Option<String> {
+    let (_, rest) = line.split_once("visit:")?;
+    let url = rest.split_whitespace().next()?;
+    url_ok(url).then(|| url.to_owned())
+}
+
+/// A Tailscale sign-in page, and nothing else.
+pub fn url_ok(url: &str) -> bool {
+    url.strip_prefix("https://login.tailscale.com/a/").is_some_and(|rest| {
+        !rest.is_empty() && rest.len() < 200 && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    })
+}
+
+/// What the app's window is told while ssh runs.
+pub mod events {
+    use std::sync::OnceLock;
+
+    use serde::Serialize;
+    use tauri::Emitter;
+
+    use crate::remote::hosts::RemoteHost;
+
+    static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+    pub fn set_app(app: tauri::AppHandle) {
+        let _ = APP.set(app);
+    }
+
+    #[derive(Clone, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Check<'a> {
+        host_id: &'a str,
+        label: &'a str,
+        url: Option<&'a str>,
+    }
+
+    /// Tailscale asks to sign in again before letting ssh into `host`.
+    pub fn check(host: &RemoteHost, url: &str) {
+        if let Some(app) = APP.get() {
+            let _ = app.emit("ssh-check", Check { host_id: &host.id, label: &host.label, url: Some(url) });
+        }
+    }
+
+    /// Done waiting, signed in or not.
+    pub fn check_done(host: &RemoteHost) {
+        if let Some(app) = APP.get() {
+            let _ = app.emit("ssh-check", Check { host_id: &host.id, label: &host.label, url: None });
+        }
+    }
 }
 
 /// Whether the host's key has a passphrase the agent doesn't hold.
@@ -460,6 +604,33 @@ mod tests {
     fn quotes_every_word_for_the_shell() {
         let line = shell_line("ssh", &["-t".into(), "--".into(), "me@h".into(), "echo 'a' && b".into()]);
         assert_eq!(line, "ssh '-t' '--' 'me@h' 'echo '\\''a'\\'' && b'");
+    }
+
+    #[test]
+    fn finds_the_tailnet_address() {
+        let list = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            tailscale_address(&list(&["192.168.1.5:7443", "100.101.102.103:7443", "atelier:7443"])).as_deref(),
+            Some("100.101.102.103")
+        );
+        assert_eq!(
+            tailscale_address(&list(&["atelier.tail1234.ts.net:7443", "[fd7a:115c:a1e0::1]:7443"])).as_deref(),
+            Some("atelier.tail1234.ts.net")
+        );
+        assert_eq!(tailscale_address(&list(&["[fd7a:115c:a1e0::1]:7443"])).as_deref(), Some("fd7a:115c:a1e0::1"));
+        // 100.0.0.1 is outside Tailscale's 100.64.0.0/10.
+        assert_eq!(tailscale_address(&list(&["100.0.0.1:7443", "192.168.1.5:7443"])), None);
+    }
+
+    #[test]
+    fn reads_the_page_tailscale_asks_to_open() {
+        assert_eq!(
+            check_url("# To authenticate, visit: https://login.tailscale.com/a/l1d2e3f4a5b6\r\n").as_deref(),
+            Some("https://login.tailscale.com/a/l1d2e3f4a5b6")
+        );
+        assert_eq!(check_url("# Tailscale SSH requires an additional check."), None);
+        assert_eq!(check_url("visit: https://evil.example/a/x"), None);
+        assert_eq!(check_url("visit: https://login.tailscale.com/a/x?y=\"z\""), None);
     }
 
     #[test]

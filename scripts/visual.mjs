@@ -82,6 +82,19 @@ try {
   await sshCard.getByText('Verrouillée', { exact: true }).waitFor()
   await sshCard.locator('select').first().selectOption({ index: 0 })
   await sshCard.getByText('Demande un mot de passe').waitFor()
+
+  // Tailscale SSH: turned on, Tailscale asks to sign in again, then back to the key.
+  await sshCard.getByRole('button', { name: 'passer à Tailscale SSH…' }).click()
+  await sshCard.getByRole('button', { name: 'Activer Tailscale SSH' }).click()
+  await page.getByRole('button', { name: 'Réauthentifier' }).waitFor()
+  await shot('02d-tailscale-check')
+  await page.getByRole('button', { name: 'Réauthentifier' }).waitFor({ state: 'detached' })
+  await sshCard.getByText('Tailscale SSH', { exact: true }).waitFor()
+  if (await sshCard.getByText('Phrase de passe').count()) failures.push('Tailscale SSH still shows the key rows')
+  await shot('02e-tailscale-ssh')
+  page.once('dialog', (dialog) => void dialog.accept())
+  await sshCard.getByRole('button', { name: 'revenir à la clé' }).click()
+  await sshCard.getByRole('button', { name: 'passer à Tailscale SSH…' }).waitFor()
   await page.evaluate(() => window.scrollTo(0, 0))
 
   await page.locator('.nav-item', { hasText: 'Atelier' }).click({ button: 'right' })

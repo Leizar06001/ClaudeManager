@@ -44,6 +44,21 @@ pub struct RemoteHost {
     /// The private key ssh uses for this host; the app's default when `None`.
     #[serde(default)]
     pub ssh_key: Option<String>,
+    /// How ssh gets in: with a key, or through Tailscale SSH.
+    #[serde(default)]
+    pub ssh_via: SshVia,
+}
+
+/// How ssh gets into a host.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SshVia {
+    /// OpenSSH on the host, with a key.
+    #[default]
+    Key,
+    /// Tailscale SSH, to the host's Tailscale address: Tailscale says who
+    /// gets in, and in check mode asks to sign in again now and then.
+    Tailscale,
 }
 
 /// How a remote profile looks in the sidebar.
@@ -177,6 +192,7 @@ mod tests {
             profiles: Default::default(),
             ssh_user: None,
             ssh_key: None,
+            ssh_via: Default::default(),
         }
     }
 

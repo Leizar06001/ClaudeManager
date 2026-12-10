@@ -322,6 +322,84 @@ pub fn host_set_ssh_key(host_id: String, key: Option<String>) -> AppResult<Remot
     list()?.update(&host_id, |host| host.ssh_key = key)
 }
 
+/// Turns Tailscale SSH on on the host (over ssh with the key), then gets in
+/// through it, which may ask to sign in again (check mode). If that fails,
+/// the app goes back to the key, and the host turns Tailscale SSH off by
+/// itself 10 minutes later: nobody is locked out.
+#[tauri::command]
+pub async fn tailscale_ssh_enable(host_id: String) -> AppResult<String> {
+    let list = list()?;
+    let host = list.find(&host_id)?;
+    if ssh::tailscale_address(&host.addresses).is_none() {
+        return Err(AppError::Validation(
+            "Pas d'adresse Tailscale pour cette machine : appaire-la par son adresse Tailscale.".into(),
+        ));
+    }
+    if host.ssh_via == remote::hosts::SshVia::Key {
+        let said = String::from_utf8_lossy(
+            &run_remote(&list, &host_id, "sh -s".into(), include_bytes!("tailscale_ssh_on.sh")).await?,
+        )
+        .trim()
+        .to_owned();
+        let state = match said.lines().last().unwrap_or_default() {
+            "cm:on" => "on",
+            "cm:already" => "already",
+            "cm:no-tailscale" => {
+                return Err(AppError::Validation("Tailscale n'est pas installé sur la machine.".into()));
+            }
+            other => {
+                let detail = other.strip_prefix("cm:denied ").unwrap_or(other);
+                return Err(AppError::Remote {
+                    code: "tailscale".into(),
+                    message: format!(
+                        "Tailscale refuse : {detail}. L'utilisateur doit être opérateur de Tailscale : sur la machine, sudo tailscale set --operator=$USER (le script d'installation le fait)."
+                    ),
+                });
+            }
+        };
+        list.update(&host_id, |host| host.ssh_via = remote::hosts::SshVia::Tailscale)?;
+        // Through Tailscale SSH now: the mark disarms the switch.
+        let mark: &'static [u8] = b"mkdir -p \"$HOME/.claude-manager\" && touch \"$HOME/.claude-manager/tailscale-ssh-ok\"\n";
+        match run_remote(&list, &host_id, "sh -s".into(), mark).await {
+            Ok(_) => Ok(state.to_owned()),
+            Err(err) => {
+                list.update(&host_id, |host| host.ssh_via = remote::hosts::SshVia::Key)?;
+                Err(AppError::Remote {
+                    code: "tailscale".into(),
+                    message: format!(
+                        "Impossible d'entrer par Tailscale SSH : {}. L'app reprend la clé ; la machine coupe Tailscale SSH toute seule dans 10 minutes. La politique du Tailnet le permet-elle (Paramètres → Sécurité → Tailscale, option SSH) ?",
+                        err
+                    ),
+                })
+            }
+        }
+    } else {
+        Ok("already".into())
+    }
+}
+
+/// Turns Tailscale SSH off on the host, and goes back to the key.
+#[tauri::command]
+pub async fn tailscale_ssh_disable(host_id: String) -> AppResult<()> {
+    let list = list()?;
+    let host = list.find(&host_id)?;
+    if host.ssh_via == remote::hosts::SshVia::Tailscale {
+        // The session is cut when Tailscale SSH stops: what it says is moot.
+        let _ = run_remote(&list, &host_id, "sh -s".into(), include_bytes!("tailscale_ssh_off.sh")).await;
+    }
+    list.update(&host_id, |host| host.ssh_via = remote::hosts::SshVia::Key)?;
+    Ok(())
+}
+
+/// Opens the page where Tailscale asks to sign in again.
+#[tauri::command]
+pub fn open_tailscale_check(app: AppHandle, url: String) -> AppResult<()> {
+    if !ssh::url_ok(&url) {
+        return Err(AppError::Validation("not a Tailscale sign-in page".into()));
+    }
+    open(&app, &url)
+}
+
 /// Whether a key has a passphrase, and whether the agent holds it.
 #[tauri::command]
 pub async fn ssh_key_state(path: String) -> AppResult<ssh_agent::KeyLock> {

@@ -1172,3 +1172,18 @@ kbd {
 .policy-diff .diff-same {
   color: #9aa3af;
 }
+
+/* Tailscale SSH : le bandeau « Réauthentifier » */
+.check-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  margin: -0.5rem 0 1rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+}
+.check-bar .row + .row {
+  margin-top: 0.4rem;
+}

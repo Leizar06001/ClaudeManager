@@ -12,6 +12,7 @@ import { Sidebar } from './components/Sidebar'
 import { UsageView } from './components/UsageView'
 import { useTheme } from './settings'
 import { useSessionWatcher } from './watcher'
+import { TailscaleCheck } from './components/TailscaleCheck'
 
 export type Selection =
   | { kind: 'overview' }
@@ -62,6 +63,7 @@ export function App() {
         onPair={() => setPairing(true)}
       />
       <main className="main">
+        <TailscaleCheck />
         {selection.kind === 'overview' && <Overview hosts={hosts.data ?? []} onPair={() => setPairing(true)} />}
         {selection.kind === 'usage' && <UsageView hosts={hosts.data ?? []} />}
         {selection.kind === 'settings' && <SettingsView hosts={hosts.data ?? []} />}

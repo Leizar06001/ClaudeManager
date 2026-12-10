@@ -94,6 +94,7 @@ pub async fn pair(
             .unwrap_or_default(),
         ssh_user: existing.as_ref().and_then(|host| host.ssh_user.clone()),
         ssh_key: existing.as_ref().and_then(|host| host.ssh_key.clone()),
+        ssh_via: existing.as_ref().map(|host| host.ssh_via).unwrap_or_default(),
     };
     let Answer {
         value: paired,

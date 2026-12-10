@@ -19,6 +19,8 @@ export interface RemoteHost {
   profiles: Record<string, { color: string }>
   sshUser: string | null
   sshKey: string | null
+  /** How ssh gets in: with a key, or through Tailscale SSH. */
+  sshVia: 'key' | 'tailscale'
 }
 
 export interface SshKey {
@@ -349,6 +351,10 @@ export const api = {
   sshKeyUnlock: (path: string, minutes: number) => invoke<void>('ssh_key_unlock', { path, minutes }),
   sshKeyLock: (path: string) => invoke<void>('ssh_key_lock', { path }),
   sshKeySetPassphrase: (path: string) => invoke<void>('ssh_key_set_passphrase', { path }),
+  /** `on`, or `already` when it was. */
+  tailscaleSshEnable: (hostId: string) => invoke<'on' | 'already'>('tailscale_ssh_enable', { hostId }),
+  tailscaleSshDisable: (hostId: string) => invoke<void>('tailscale_ssh_disable', { hostId }),
+  openTailscaleCheck: (url: string) => invoke<void>('open_tailscale_check', { url }),
   settingsGet: () => invoke<Settings>('settings_get'),
   settingsSet: (settings: Settings) => invoke<Settings>('settings_set', { settings }),
   claudeSettingsGet: (hostId: string) => invoke<Record<string, ClaudeSettings>>('claude_settings_get', { hostId }),

@@ -1,6 +1,7 @@
 // Fake hosts for looking at the UI in a plain browser (`npm run dev`, then
 // http://localhost:1420/?mock). Loaded only in dev: never part of a build.
 
+import { emit } from '@tauri-apps/api/event'
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 
 import type { RcServer, RemoteAccount, RemoteHost, RemoteSession, WindowScreen } from '../api'
@@ -21,6 +22,7 @@ const hosts: RemoteHost[] = [
     profiles: { default: { color: '#d97706' }, work: { color: '#2563eb' } },
     sshUser: null,
     sshKey: null,
+    sshVia: 'key',
   },
   {
     id: 'h2',
@@ -34,6 +36,7 @@ const hosts: RemoteHost[] = [
     profiles: {},
     sshUser: 'ubuntu',
     sshKey: null,
+    sshVia: 'key',
   },
 ]
 
@@ -324,6 +327,23 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       if (windowsGone.has(args.windowId as string))
         throw { kind: 'Remote', code: 'window_gone', message: 'That window has closed.' }
       return claudeScreen()
+    case 'tailscale_ssh_enable': {
+      // Tailscale asks to sign in again, then lets the app in.
+      const host = hosts.find((candidate) => candidate.id === args.hostId)!
+      const check = { hostId: host.id, label: host.label, url: 'https://login.tailscale.com/a/demo123' }
+      return (async () => {
+        await emit('ssh-check', check)
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        await emit('ssh-check', { ...check, url: null })
+        host.sshVia = 'tailscale'
+        return 'on'
+      })()
+    }
+    case 'tailscale_ssh_disable':
+      hosts.find((candidate) => candidate.id === args.hostId)!.sshVia = 'key'
+      return null
+    case 'open_tailscale_check':
+      return null
     case 'host_set_ssh_key': {
       const host = hosts.find((candidate) => candidate.id === args.hostId)!
       host.sshKey = (args.key as string | null) ?? null
@@ -341,6 +361,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       ]
     case 'ssh_probe':
       if (args.hostId !== 'h1') return { status: 'unreachable', detail: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      if (hosts[0].sshVia === 'tailscale') return { status: 'ready' }
       return hosts[0].sshKey && keyLocks[hosts[0].sshKey]?.encrypted && !keyLocks[hosts[0].sshKey].unlocked ? { status: 'keyLocked' } : { status: 'asksPassword' }
     case 'ssh_key_state':
       return { path: args.path, encrypted: false, agent: 'running', unlocked: false, until: null, ...keyLocks[args.path as string] }
@@ -463,6 +484,6 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
 
 export function install() {
   mockWindows('main')
-  mockIPC((cmd, args) => reply(cmd, (args ?? {}) as Record<string, unknown>))
+  mockIPC((cmd, args) => reply(cmd, (args ?? {}) as Record<string, unknown>), { shouldMockEvents: true })
   console.info('Claude Manager: données simulées (?mock)')
 }

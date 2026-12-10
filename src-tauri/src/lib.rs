@@ -17,7 +17,8 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .setup(|_| {
+        .setup(|app| {
+            ssh::events::set_app(app.handle().clone());
             // Keys unlocked for a while are locked again when their time is
             // up, also when nothing uses SSH meanwhile.
             std::thread::spawn(|| loop {
@@ -71,6 +72,9 @@ pub fn run() {
             commands::ssh_key_unlock,
             commands::ssh_key_lock,
             commands::ssh_key_set_passphrase,
+            commands::tailscale_ssh_enable,
+            commands::tailscale_ssh_disable,
+            commands::open_tailscale_check,
             commands::settings_get,
             commands::settings_set,
             commands::open_data_folder,

@@ -11,7 +11,7 @@ const WATCH_FOR = 3 * 60 * 1000
 function describe(access: SshAccess): { tone: 'ok' | 'warn' | 'muted'; text: string } {
   switch (access.status) {
     case 'ready':
-      return { tone: 'ok', text: 'Connexion par clé : pas de mot de passe' }
+      return { tone: 'ok', text: 'Connexion sans mot de passe' }
     case 'asksPassword':
       return { tone: 'warn', text: 'Demande un mot de passe : la clé n’est pas installée sur la machine' }
     case 'keyRefused':
@@ -113,38 +113,47 @@ export function SshCard({ host, home }: { host: RemoteHost; home: string | undef
           )}
         </dd>
 
-        <dt>Clé</dt>
+        <dt>Méthode</dt>
         <dd>
-          <span className="inline-form">
-            <select
-              value={host.sshKey ?? ''}
-              onChange={(e) => action.run('key', () => api.hostSetSshKey(host.id, e.target.value || null))}
-            >
-              <option value="">
-                {settings.defaultSshKey ? `Celle des paramètres (${settings.defaultSshKey})` : 'Celle de ssh par défaut'}
-              </option>
-              {keyList.map((key) => (
-                <option key={key.path} value={key.path}>
-                  {key.path} ({key.kind.replace('ssh-', '')}
-                  {key.comment ? `, ${key.comment}` : ''})
-                </option>
-              ))}
-            </select>
-            <button type="button" onClick={createKey} disabled={action.busy !== null}>
-              Créer une clé
-            </button>
-          </span>
-          {keys.isSuccess && keyList.length === 0 && (
-            <div className="small muted">Aucune clé dans ~/.ssh : « Créer une clé » en fait une (ed25519, sans phrase de passe).</div>
-          )}
+          <Method host={host} onChange={() => void probe.refetch()} />
         </dd>
 
-        {effectiveKey && (
+        {host.sshVia !== 'tailscale' && (
           <>
-            <dt>Phrase de passe</dt>
+            <dt>Clé</dt>
             <dd>
-              <Passphrase path={effectiveKey} onChange={() => void probe.refetch()} />
+              <span className="inline-form">
+                <select
+                  value={host.sshKey ?? ''}
+                  onChange={(e) => action.run('key', () => api.hostSetSshKey(host.id, e.target.value || null))}
+                >
+                  <option value="">
+                    {settings.defaultSshKey ? `Celle des paramètres (${settings.defaultSshKey})` : 'Celle de ssh par défaut'}
+                  </option>
+                  {keyList.map((key) => (
+                    <option key={key.path} value={key.path}>
+                      {key.path} ({key.kind.replace('ssh-', '')}
+                      {key.comment ? `, ${key.comment}` : ''})
+                    </option>
+                  ))}
+                </select>
+                <button type="button" onClick={createKey} disabled={action.busy !== null}>
+                  Créer une clé
+                </button>
+              </span>
+              {keys.isSuccess && keyList.length === 0 && (
+                <div className="small muted">Aucune clé dans ~/.ssh : « Créer une clé » en fait une (ed25519, sans phrase de passe).</div>
+              )}
             </dd>
+
+            {effectiveKey && (
+              <>
+                <dt>Phrase de passe</dt>
+                <dd>
+                  <Passphrase path={effectiveKey} onChange={() => void probe.refetch()} />
+                </dd>
+              </>
+            )}
           </>
         )}
 
@@ -153,7 +162,8 @@ export function SshCard({ host, home }: { host: RemoteHost; home: string | undef
           {probe.isLoading && <span className="muted">Vérification…</span>}
           {probe.isError && <span className="error">{errorMessage(probe.error)}</span>}
           {status && <Badge tone={status.tone}>{status.text}</Badge>}
-          {probe.data && probe.data.status !== 'ready' && probe.data.status !== 'unreachable' && probe.data.status !== 'keyLocked' && (
+          {probe.data && probe.data.status !== 'ready' && probe.data.status !== 'unreachable' && probe.data.status !== 'keyLocked' &&
+            host.sshVia !== 'tailscale' && (
             <div className="ssh-install">
               <button type="button" className="primary" onClick={install} disabled={action.busy !== null || keyList.length === 0}>
                 Installer la clé sur la machine
@@ -305,6 +315,75 @@ function Passphrase({ path, onChange }: { path: string; onChange: () => void }) 
           ? 'Une console demande la phrase de passe…'
           : 'Une console demande la phrase de passe ; l’agent SSH du système garde la clé le temps choisi. L’app ne voit jamais la phrase.'}
       </div>
+      <ErrorText error={action.error} />
+    </>
+  )
+}
+
+/** With a key, or through Tailscale SSH: turning it on (with its dead-man switch) and off. */
+function Method({ host, onChange }: { host: RemoteHost; onChange: () => void }) {
+  const [asking, setAsking] = useState(false)
+  const action = useAction()
+
+  async function enable() {
+    const done = await action.run('enable', () => api.tailscaleSshEnable(host.id))
+    if (done) {
+      setAsking(false)
+      onChange()
+    }
+  }
+
+  async function disable() {
+    const sure = window.confirm(
+      `Couper Tailscale SSH sur ${host.label} et revenir à la clé ? Il faut alors un serveur SSH (OpenSSH) sur la machine, et la clé installée.`,
+    )
+    if (sure && (await action.run('disable', () => api.tailscaleSshDisable(host.id).then(() => true)))) onChange()
+  }
+
+  if (host.sshVia === 'tailscale')
+    return (
+      <>
+        <Badge tone="ok">Tailscale SSH</Badge>{' '}
+        <span className="small muted">
+          Tailscale décide qui entre ; en mode check, il redemande de te connecter de temps en temps.
+        </span>{' '}
+        <button type="button" className="link" onClick={disable} disabled={action.busy !== null}>
+          {action.busy === 'disable' ? 'Retour à la clé…' : 'revenir à la clé'}
+        </button>
+        <ErrorText error={action.error} />
+      </>
+    )
+
+  return (
+    <>
+      <span>Clé SSH</span>{' '}
+      {!asking && (
+        <button type="button" className="link" onClick={() => setAsking(true)}>
+          passer à Tailscale SSH…
+        </button>
+      )}
+      {asking && (
+        <div className="callout small">
+          <p>
+            <strong>Tailscale SSH</strong> : la machine laisse entrer par Tailscale, qui décide qui entre selon les règles du
+            Tailnet. Plus de clé à gérer. En mode check, Tailscale redemande de temps en temps de te connecter : un bandeau
+            « Réauthentifier » s’affiche alors en haut de l’app.
+          </p>
+          <p>
+            Il faut la règle SSH du Tailnet (Paramètres → Sécurité → Tailscale, option « Tailscale SSH »). L’app l’active
+            avec la clé actuelle, puis entre par Tailscale SSH. Si elle n’y arrive pas, elle reprend la clé et la machine
+            coupe Tailscale SSH toute seule au bout de 10 minutes : tu ne peux pas te retrouver dehors.
+          </p>
+          <div className="row">
+            <button type="button" className="primary" onClick={enable} disabled={action.busy !== null}>
+              {action.busy === 'enable' ? 'Activation…' : 'Activer Tailscale SSH'}
+            </button>
+            <button type="button" className="ghost" onClick={() => setAsking(false)} disabled={action.busy !== null}>
+              Annuler
+            </button>
+          </div>
+        </div>
+      )}
       <ErrorText error={action.error} />
     </>
   )
