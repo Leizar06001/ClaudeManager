@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { hostAlerts, isOlder, SERVER_VERSION } from '../../src/serverVersion.ts'
+import { hostBadges, isOlder, SERVER_VERSION } from '../../src/serverVersion.ts'
 
 test('one server version: the app, its Rust side and the install script', () => {
   const script = readFileSync(new URL('../install-linux.sh', import.meta.url), 'utf8')
@@ -23,8 +23,7 @@ test('tells an older server', () => {
 })
 
 
-test('says what needs a look on a machine', () => {
-  const info = { serverVersion: '0.11.0-cm.2' }
+test('badges what calls for doing something, not choices', () => {
   const security = {
     serverVersion: '0.11.0-cm.3',
     user: 'alex',
@@ -38,11 +37,16 @@ test('says what needs a look on a machine', () => {
     sshd: true,
     linger: true,
   }
-  const alerts = hostAlerts(info, security)
-  assert.deepEqual(alerts.map((alert) => alert.kind), ['update', 'security', 'security'])
-  assert.match(alerts[1].text, /sudo/)
-  assert.match(alerts[2].text, /tag:claude-host/)
-  const fine = { ...security, sudo: false, tailscale: { ...security.tailscale, tags: ['tag:claude-host'] } }
-  assert.deepEqual(hostAlerts({ serverVersion: SERVER_VERSION }, fine), [])
-  assert.deepEqual(hostAlerts(undefined, undefined), [])
+  // sudo and no tag: choices, no badge.
+  assert.deepEqual(hostBadges({ serverVersion: SERVER_VERSION }, security), [])
+  const old = hostBadges({ serverVersion: '0.11.0-cm.3' }, { ...security, linger: false })
+  assert.deepEqual(old.map((badge) => [badge.label, badge.focus]), [
+    ['màj serveur', 'machine'],
+    ['arrêt à la déconnexion', 'security'],
+  ])
+  const stopped = { ...security, tailscale: { ...security.tailscale, running: false } }
+  assert.equal(hostBadges(undefined, stopped)[0].label, 'Tailscale arrêté')
+  // Tailscale stopped on a machine reached otherwise: its business.
+  assert.deepEqual(hostBadges(undefined, { ...stopped, mode: 'lan' }), [])
+  assert.deepEqual(hostBadges(undefined, undefined), [])
 })

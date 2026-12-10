@@ -22,7 +22,7 @@
 #   CM_NETWORK=tailscale|lan|ssh     le mode réseau, sans le demander
 #   CM_USER=<nom>                    installer pour cet utilisateur (créé sans sudo s'il manque) ;
 #                                    CM_USER=- : l'utilisateur qui lance le script, sans le demander
-#   CM_SERVER_VERSION=v0.11.0-cm.3   version du serveur (celle que l'app connaît)
+#   CM_SERVER_VERSION=v0.11.0-cm.4   version du serveur (celle que l'app connaît)
 #   CM_NO_TAILSCALE=1                ancien nom de CM_NETWORK=lan
 #   CM_WSL=1                         lancé par l'app dans une distribution WSL de ce PC
 #   CM_PORT=7443                     le port du serveur (en WSL, un par distribution)
@@ -143,7 +143,7 @@ user_stage() {
   cd "$HOME"
   local network="${CM_NETWORK:-tailscale}"
   local server_version="${CM_SERVER_VERSION:-}"
-  server_version="${server_version:-v0.11.0-cm.3}"
+  server_version="${server_version:-v0.11.0-cm.4}"
   # Le fork de Claude Manager (github.com/marcusadolfsson/remote-control-cli-servers
   # et ce que l'app y ajoute).
   local server_repo="https://github.com/Leizar06001/remote-control-cli-servers"

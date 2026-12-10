@@ -14,12 +14,13 @@ import { useTheme } from './settings'
 import { useSessionWatcher } from './watcher'
 import { TailscaleCheck } from './components/TailscaleCheck'
 import { DialogHost } from './dialogs'
+import type { HostFocus } from './serverVersion'
 
 export type Selection =
   | { kind: 'overview' }
   | { kind: 'settings' }
   | { kind: 'usage' }
-  | { kind: 'host'; hostId: string }
+  | { kind: 'host'; hostId: string; focus?: HostFocus }
   | { kind: 'account'; hostId: string; account: string; open?: OpenWindow }
 
 export function App() {
@@ -66,11 +67,18 @@ export function App() {
       />
       <main className="main">
         <TailscaleCheck />
-        {selection.kind === 'overview' && <Overview hosts={hosts.data ?? []} onPair={() => setPairing(true)} />}
+        {selection.kind === 'overview' && (
+          <Overview hosts={hosts.data ?? []} onPair={() => setPairing(true)} onSelect={setSelection} />
+        )}
         {selection.kind === 'usage' && <UsageView hosts={hosts.data ?? []} />}
         {selection.kind === 'settings' && <SettingsView hosts={hosts.data ?? []} />}
         {selection.kind === 'host' && host && (
-          <HostView host={host} onRemoved={() => setSelection({ kind: 'overview' })} onSelect={setSelection} />
+          <HostView
+            host={host}
+            focus={selection.focus ? selection : undefined}
+            onRemoved={() => setSelection({ kind: 'overview' })}
+            onSelect={setSelection}
+          />
         )}
         {selection.kind === 'account' && host && (
           <AccountView

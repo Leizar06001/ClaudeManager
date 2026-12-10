@@ -1,7 +1,7 @@
 import type { HostInfo, HostSecurity } from './api'
 
 /** The server version (Claude Manager's fork) the app knows: Rust's remote::SERVER_VERSION, the install script's. */
-export const SERVER_VERSION = '0.11.0-cm.3'
+export const SERVER_VERSION = '0.11.0-cm.4'
 
 function parts(version: string): number[] | null {
   const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-cm\.(\d+))?/.exec(version.trim())
@@ -17,31 +17,44 @@ export function isOlder(version: string, than: string = SERVER_VERSION): boolean
   return false
 }
 
-export const HOST_TAG = 'tag:claude-host'
+/** Where on a machine's page a badge leads. */
+export type HostFocus = 'machine' | 'security'
 
-export interface HostAlert {
-  /** `update`: the server can be updated from the app. */
-  kind: 'update' | 'security'
-  text: string
+export interface HostBadge {
+  label: string
+  /** The whole story, on hover. */
+  title: string
+  tone: 'info' | 'warn'
+  focus: HostFocus
 }
 
-/** Pure: what's worth saying about a machine, most important first. */
-export function hostAlerts(info: HostInfo | undefined, security: HostSecurity | undefined): HostAlert[] {
-  const alerts: HostAlert[] = []
+/**
+ * Pure: what calls for doing something on a machine, most important first.
+ * Choices (sudo, root, no Tailscale tag) aren't here: the Sécurité card
+ * shows them.
+ */
+export function hostBadges(info: HostInfo | undefined, security: HostSecurity | undefined): HostBadge[] {
+  const badges: HostBadge[] = []
   if (info && isOlder(info.serverVersion))
-    alerts.push({ kind: 'update', text: `Mise à jour du serveur disponible : ${info.serverVersion} → ${SERVER_VERSION}` })
-  if (!security) return alerts
-  if (security.uid === 0) alerts.push({ kind: 'security', text: 'Claude tourne en root : il a tous les droits sur la machine' })
-  else if (security.sudo) alerts.push({ kind: 'security', text: `Claude tourne sous ${security.user}, qui peut devenir root (sudo)` })
-  if (security.mode === 'custom') alerts.push({ kind: 'security', text: 'Réseau personnalisé : vérifie qui peut joindre le serveur' })
-  const tailscale = security.tailscale
-  if (tailscale && !tailscale.running) alerts.push({ kind: 'security', text: 'Tailscale est installé mais arrêté' })
-  if (tailscale?.running && !tailscale.tags.includes(HOST_TAG))
-    alerts.push({
-      kind: 'security',
-      text: `Sans le tag ${HOST_TAG}, elle peut joindre tes autres appareils (Paramètres → Sécurité → Tailscale)`,
+    badges.push({
+      label: 'màj serveur',
+      title: `Mise à jour du serveur : ${info.serverVersion} → ${SERVER_VERSION}, en un clic depuis la page de la machine`,
+      tone: 'info',
+      focus: 'machine',
     })
-  if (security.linger === false)
-    alerts.push({ kind: 'security', text: 'Les sessions s’arrêtent quand l’utilisateur se déconnecte' })
-  return alerts
+  if (security?.mode === 'tailscale' && security.tailscale && !security.tailscale.running)
+    badges.push({
+      label: 'Tailscale arrêté',
+      title: 'Tailscale est arrêté sur la machine : l’app ne la joint plus par le Tailnet',
+      tone: 'warn',
+      focus: 'security',
+    })
+  if (security?.linger === false)
+    badges.push({
+      label: 'arrêt à la déconnexion',
+      title: 'Les sessions s’arrêtent quand l’utilisateur se déconnecte de la machine',
+      tone: 'warn',
+      focus: 'security',
+    })
+  return badges
 }

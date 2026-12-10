@@ -26,7 +26,7 @@ export function securityLines(state: HostSecurity, wsl = false): Line[] {
     state.uid === 0
       ? { label: 'Utilisateur', tone: 'warn', text: `${state.user} (root) : Claude a tous les droits sur la machine` }
       : state.sudo
-        ? { label: 'Utilisateur', tone: 'warn', text: `${state.user}, qui peut devenir root (sudo)`, detail: 'Un utilisateur dédié sans sudo limite ce que Claude peut faire : le script d’installation peut le créer.' }
+        ? { label: 'Utilisateur', tone: 'muted', text: `${state.user}, avec sudo`, detail: 'Un utilisateur dédié sans sudo limite ce que Claude peut faire : le script d’installation peut le créer.' }
         : { label: 'Utilisateur', tone: 'ok', text: `${state.user}, sans sudo` },
   )
   const mode =
@@ -39,7 +39,7 @@ export function securityLines(state: HostSecurity, wsl = false): Line[] {
     const tagged = tailscale.tags.includes(HOST_TAG)
     lines.push({
       label: 'Tailscale',
-      tone: tagged ? 'ok' : 'warn',
+      tone: tagged ? 'ok' : 'muted',
       text: `${tailscale.dnsName ?? tailscale.ip ?? 'connecté'}${tailscale.tags.length ? ` · ${tailscale.tags.join(', ')}` : ''}`,
       detail: tagged
         ? undefined
@@ -70,7 +70,7 @@ export function SecurityCard({ host }: { host: RemoteHost }) {
     retry: (count, error) => !isMissingRoute(error) && count < 2,
   })
   return (
-    <section className="card">
+    <section className="card" id="host-security">
       <div className="card-head">
         <h3>Sécurité</h3>
         <button type="button" onClick={() => state.refetch()} disabled={state.isFetching}>

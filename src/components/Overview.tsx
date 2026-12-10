@@ -11,7 +11,8 @@ import { clickAction, isRowClick, sessionTitle } from './SessionsPanel'
 import { ActivityBadge } from './ActivityBadge'
 import { Badge, ErrorText, shortPath, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
-import { HostAlerts } from './HostAlerts'
+import { HostBadges } from './HostBadges'
+import type { Selection } from '../App'
 
 interface Row {
   host: RemoteHost
@@ -28,7 +29,15 @@ interface Shown {
 }
 
 /** Every session with Remote Control connected, on every host, grouped by Claude account. */
-export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () => void }) {
+export function Overview({
+  hosts,
+  onPair,
+  onSelect,
+}: {
+  hosts: RemoteHost[]
+  onPair: () => void
+  onSelect: (selection: Selection) => void
+}) {
   const menu = useContextMenu()
   const { settings } = useSettings()
   const action = useAction()
@@ -97,7 +106,6 @@ export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () =>
       {offline.length > 0 && (
         <p className="callout warn">Injoignable : {offline.map((host) => host.label).join(', ')}</p>
       )}
-      <HostAlerts hosts={hosts} />
       <ErrorText error={action.error} />
       {groups.size === 0 && <p className="muted">Aucune session connectée.</p>}
       {[...groups.entries()].map(([email, group]) => (
@@ -149,8 +157,9 @@ export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () =>
                         {session.remoteControlConnecting && <Badge>connexion…</Badge>}
                         {session.updatePending && <Badge tone="warn">màj à redémarrer</Badge>}
                       </div>
-                      <div className="small muted">
-                        {host.label} · {account.name} · {shortPath(session.cwd, undefined)} · {timeAgo(session.updatedAt)}
+                      <div className="small muted meta-line">
+                        {host.label} <HostBadges host={host} onSelect={onSelect} />· {account.name} ·{' '}
+                        {shortPath(session.cwd, undefined)} · {timeAgo(session.updatedAt)}
                       </div>
                     </td>
                     <td className="actions nowrap">

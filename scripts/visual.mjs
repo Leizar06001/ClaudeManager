@@ -61,7 +61,13 @@ try {
     failures.push(`a native dialog: ${dialog.message()}`)
     void dialog.dismiss()
   })
-  await page.locator('section.alerts', { hasText: 'Sans le tag tag:claude-host' }).waitFor()
+  if (await page.getByText('À voir').count()) failures.push('Remote Control still has an « À voir » block')
+  // A machine's badge leads to where it's dealt with.
+  await page.locator('.meta-line', { hasText: 'Atelier' }).first().locator('.badge-link', { hasText: 'màj serveur' }).waitFor()
+  await page.locator('.nav-item', { hasText: 'Atelier' }).locator('.badge-link', { hasText: 'màj serveur' }).click()
+  await page.locator('#host-machine.flash').getByRole('button', { name: /Mettre à jour le serveur/ }).waitFor()
+  await shot('01b-badge-update')
+  await page.getByRole('button', { name: 'Remote Control' }).click()
   await shot('01-overview')
 
   await page.locator('.nav-item', { hasText: 'Atelier' }).click()
@@ -134,7 +140,7 @@ try {
   await page.getByText('Le serveur de cette machine est trop ancien').waitFor()
   await page.getByRole('button', { name: /Mettre à jour le serveur/ }).click()
   await page.locator('.dialog-body button[type=submit]').click()
-  await page.getByText('Serveur mis à jour : 0.11.0-cm.3.').waitFor()
+  await page.getByText('Serveur mis à jour : 0.11.0-cm.4.').waitFor()
   if (await page.getByText('PC qui pilotent cette machine').count()) failures.push('an old server shows the PC list')
   await page.locator('.nav-item', { hasText: 'Atelier' }).click()
   await page.evaluate(() => window.scrollTo(0, 0))

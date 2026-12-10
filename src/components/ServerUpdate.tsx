@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { api, type RemoteHost } from '../api'
@@ -8,6 +9,7 @@ import { ask } from '../dialogs'
 /** Puts the server version the app knows on the machine, over ssh. */
 export function ServerUpdate({ host }: { host: RemoteHost }) {
   const action = useAction()
+  const queryClient = useQueryClient()
   const [done, setDone] = useState<string | null>(null)
 
   async function update() {
@@ -16,7 +18,12 @@ export function ServerUpdate({ host }: { host: RemoteHost }) {
     )
     if (!sure) return
     const version = await action.run('update', () => api.serverUpdate(host.id))
-    if (version) setDone(version)
+    if (!version) return
+    setDone(version)
+    // Then what depends on the version (badges, cards) catches up.
+    setTimeout(() => {
+      for (const key of ['info', 'security', 'clients']) void queryClient.invalidateQueries({ queryKey: [key, host.id] })
+    }, 3000)
   }
 
   if (done) return <span className="small ok-text">Serveur mis à jour : {done}.</span>

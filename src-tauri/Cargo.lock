@@ -574,8 +574,8 @@ dependencies = [
 
 [[package]]
 name = "conductor-core"
-version = "0.11.0-cm.3"
-source = "git+https://github.com/Leizar06001/remote-control-cli-servers?tag=v0.11.0-cm.3#95efcb263c937e081e062e53e765a47dfcdc02bd"
+version = "0.11.0-cm.4"
+source = "git+https://github.com/Leizar06001/remote-control-cli-servers?tag=v0.11.0-cm.4#ffd7b6bce45734f08e68600ee85cd667d0168c60"
 dependencies = [
  "base64 0.22.1",
  "flate2",

@@ -69,7 +69,7 @@ pub fn health_script() -> &'static [u8] {
 }
 
 /// What `health.sh` says about the host.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Health {
     pub disk_total: u64,

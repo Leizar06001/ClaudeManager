@@ -322,7 +322,7 @@ export function isMissingRoute(error: unknown): boolean {
   return code === 'not_found' && /no such route/i.test(message ?? '')
 }
 
-/** How a host is really set up, as its server sees it (fork 0.11.0-cm.3). */
+/** How a host is really set up, as its server sees it (fork 0.11.0-cm.3 and later). */
 export interface HostSecurity {
   serverVersion: string
   /** Who the server, and so every Claude session, runs as. */

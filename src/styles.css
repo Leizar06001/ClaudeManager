@@ -1197,7 +1197,33 @@ kbd {
   white-space: pre-line;
 }
 
-/* Remote Control : « À voir » */
-.alerts .warn-text {
-  font-weight: normal;
+/* Badges d'une machine : ce qui demande d'agir, et y mener. */
+.badge-link {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.badge-link:hover,
+.badge-link:focus-visible {
+  filter: brightness(0.94);
+  text-decoration: underline;
+}
+.nav-item .badge-link {
+  font-size: 0.68rem;
+  padding: 0 0.4rem;
+}
+.meta-line .badge-link {
+  margin-right: 0.25rem;
+}
+/* La carte où mène un badge. */
+.card.flash {
+  animation: card-flash 1.6s ease-out;
+}
+@keyframes card-flash {
+  0%,
+  30% {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
 }

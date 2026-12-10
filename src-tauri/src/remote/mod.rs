@@ -63,7 +63,7 @@ fn this_computer() -> String {
 
 /// The version of the server (Claude Manager's fork) the app knows: what
 /// the install script puts on a machine, and what "update" puts there.
-pub const SERVER_VERSION: &str = "v0.11.0-cm.3";
+pub const SERVER_VERSION: &str = "v0.11.0-cm.4";
 
 /// Pairing with a host whose server listens on the host itself only:
 /// through an SSH tunnel to it, logging in as `user` (ssh's default when
@@ -344,6 +344,19 @@ async fn post<B: Serialize, T: serde::de::DeserializeOwned>(
 ) -> AppResult<T> {
     let (host, client) = connect(list, secrets, host_id).await?;
     let answer = client.post(path, body).await?;
+    remember(list, &host, &answer.address);
+    Ok(answer.value)
+}
+
+async fn put<B: Serialize, T: serde::de::DeserializeOwned>(
+    list: &HostList,
+    secrets: &dyn SecretStore,
+    host_id: &str,
+    path: &str,
+    body: &B,
+) -> AppResult<T> {
+    let (host, client) = connect(list, secrets, host_id).await?;
+    let answer = client.put(path, body).await?;
     remember(list, &host, &answer.address);
     Ok(answer.value)
 }
@@ -879,6 +892,60 @@ pub async fn window_screen_colored(
 /// How the host is really set up, as its server sees it.
 pub async fn security(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<cm::Security> {
     get(list, secrets, host_id, "/v1/cm/security", &[]).await
+}
+
+// ---- Sans ssh : ce que le serveur dit lui-même (fork 0.11.0-cm.4) ----
+
+/// The server doesn't have the route: it's older than the fork version
+/// that added it (the app then does it over ssh, as before).
+pub fn missing_route(err: &AppError) -> bool {
+    matches!(err, AppError::Remote { code, message } if code == "not_found" && message.to_ascii_lowercase().contains("no such route"))
+}
+
+/// Tokens used over the last `days`, per account (what usage.py says).
+pub async fn usage(list: &HostList, secrets: &dyn SecretStore, host_id: &str, days: u32) -> AppResult<crate::usage::UsageReport> {
+    let (host, client) = connect(list, secrets, host_id).await?;
+    // Reading months of transcripts can take a while.
+    let client = client.patient(std::time::Duration::from_secs(120));
+    let days = days.clamp(1, 90).to_string();
+    let answer = client.get("/v1/cm/usage", &[("days", days.as_str())]).await?;
+    remember(list, &host, &answer.address);
+    Ok(answer.value)
+}
+
+/// Each account's plan limits (what limits.py says).
+pub async fn limits(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<serde_json::Value> {
+    get(list, secrets, host_id, "/v1/cm/limits", &[]).await
+}
+
+/// Disk, memory and load.
+pub async fn health(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<crate::usage::Health> {
+    get(list, secrets, host_id, "/v1/cm/health", &[]).await
+}
+
+/// Each account's model, efforts and activity hooks.
+pub async fn claude_settings(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<serde_json::Value> {
+    get(list, secrets, host_id, "/v1/cm/claude-settings", &[]).await
+}
+
+/// Change the model and efforts (`change` as claude_settings_set takes them).
+pub async fn set_claude_settings(
+    list: &HostList,
+    secrets: &dyn SecretStore,
+    host_id: &str,
+    change: &serde_json::Value,
+) -> AppResult<serde_json::Value> {
+    put(list, secrets, host_id, "/v1/cm/claude-settings", change).await
+}
+
+/// Add or remove the activity hooks in accounts' settings.json.
+pub async fn set_claude_hooks(
+    list: &HostList,
+    secrets: &dyn SecretStore,
+    host_id: &str,
+    change: &serde_json::Value,
+) -> AppResult<serde_json::Value> {
+    put(list, secrets, host_id, "/v1/cm/claude-settings/hooks", change).await
 }
 
 /// The computers paired with the host.

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { api, errorMessage, type RemoteHost } from '../api'
 import type { Selection } from '../App'
@@ -7,7 +7,7 @@ import { HealthCard } from './HealthCard'
 import { describeClaudeSettings, useClaudeSettings } from './ModelPicker'
 import { SecurityCard } from './SecurityCard'
 import { ServerUpdate } from './ServerUpdate'
-import { isOlder } from '../serverVersion'
+import { isOlder, type HostFocus } from '../serverVersion'
 import { SshCard } from './SshCard'
 import { Badge, ErrorText, useAction } from './ui'
 import { effortModels } from '../claudeModels'
@@ -16,13 +16,25 @@ import { ask, askText } from '../dialogs'
 
 export function HostView({
   host,
+  focus,
   onRemoved,
   onSelect,
 }: {
   host: RemoteHost
+  /** Scroll to this card (a badge led here); a new object each time. */
+  focus?: { focus?: HostFocus }
   onRemoved: () => void
   onSelect: (selection: Selection) => void
 }) {
+  useEffect(() => {
+    if (!focus?.focus) return
+    const card = document.getElementById(`host-${focus.focus}`)
+    if (!card) return
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    card.classList.remove('flash')
+    void card.offsetWidth
+    card.classList.add('flash')
+  }, [focus])
   const info = useQuery({ queryKey: ['info', host.id], queryFn: () => api.hostInfo(host.id) })
   const claudeSettings = useClaudeSettings(host)
   const { settings } = useSettings()
@@ -103,7 +115,7 @@ export function HostView({
       </header>
       <ErrorText error={action.error} />
 
-      <section className="card">
+      <section className="card" id="host-machine">
         <h3>Machine</h3>
         {info.isLoading && <p className="muted">Connexion…</p>}
         {info.isError && <p className="error">{errorMessage(info.error)}</p>}

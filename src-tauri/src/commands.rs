@@ -670,6 +670,10 @@ async fn run_remote(list: &HostList, host_id: &str, remote_command: String, scri
 #[tauri::command]
 pub async fn host_usage(host_id: String, days: u32) -> AppResult<usage::UsageReport> {
     let list = list()?;
+    match remote::usage(&list, secrets::store(), &host_id, days).await {
+        Err(err) if remote::missing_route(&err) => {}
+        done => return done,
+    }
     let command = usage::command(days, &account_dirs(&list, &host_id).await?)?;
     usage::parse(&run_remote(&list, &host_id, command, usage::script()).await?)
 }
@@ -678,6 +682,10 @@ pub async fn host_usage(host_id: String, days: u32) -> AppResult<usage::UsageRep
 #[tauri::command]
 pub async fn host_limits(host_id: String) -> AppResult<serde_json::Value> {
     let list = list()?;
+    match remote::limits(&list, secrets::store(), &host_id).await {
+        Err(err) if remote::missing_route(&err) => {}
+        done => return done,
+    }
     let command = usage::limits_command(&account_dirs(&list, &host_id).await?)?;
     let stdout = run_remote(&list, &host_id, command, usage::limits_script()).await?;
     Ok(serde_json::from_slice(&stdout)?)
@@ -687,6 +695,10 @@ pub async fn host_limits(host_id: String) -> AppResult<serde_json::Value> {
 #[tauri::command]
 pub async fn host_health(host_id: String) -> AppResult<usage::Health> {
     let list = list()?;
+    match remote::health(&list, secrets::store(), &host_id).await {
+        Err(err) if remote::missing_route(&err) => {}
+        done => return done,
+    }
     let stdout = run_remote(&list, &host_id, "sh -s".into(), usage::health_script()).await?;
     usage::parse_health(&String::from_utf8_lossy(&stdout))
 }
@@ -697,6 +709,10 @@ pub async fn host_health(host_id: String) -> AppResult<usage::Health> {
 #[tauri::command]
 pub async fn claude_settings_get(host_id: String) -> AppResult<serde_json::Value> {
     let list = list()?;
+    match remote::claude_settings(&list, secrets::store(), &host_id).await {
+        Err(err) if remote::missing_route(&err) => {}
+        done => return done,
+    }
     let command = claude_config::get_command(&account_dirs(&list, &host_id).await?)?;
     Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
 }
@@ -713,6 +729,11 @@ pub async fn claude_settings_set(
     effort_models: Vec<String>,
 ) -> AppResult<serde_json::Value> {
     let list = list()?;
+    let change = serde_json::json!({ "accounts": accounts, "model": model, "effort": effort, "effortModels": effort_models });
+    match remote::set_claude_settings(&list, secrets::store(), &host_id, &change).await {
+        Err(err) if remote::missing_route(&err) => {}
+        done => return done,
+    }
     let mut dirs = account_dirs(&list, &host_id).await?;
     if let Some(names) = &accounts {
         dirs.retain(|(name, _)| names.contains(name));
@@ -733,6 +754,11 @@ pub async fn claude_hooks_set(
     enabled: bool,
 ) -> AppResult<serde_json::Value> {
     let list = list()?;
+    let change = serde_json::json!({ "accounts": accounts, "enabled": enabled });
+    match remote::set_claude_hooks(&list, secrets::store(), &host_id, &change).await {
+        Err(err) if remote::missing_route(&err) => {}
+        done => return done,
+    }
     let mut dirs = account_dirs(&list, &host_id).await?;
     if let Some(names) = &accounts {
         dirs.retain(|(name, _)| names.contains(name));

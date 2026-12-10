@@ -47,6 +47,8 @@ const hosts: RemoteHost[] = [
 ]
 
 const wslInstalled = new Set<string>(['Ubuntu-22.04'])
+/** Atelier's server is one version behind: « màj serveur ». */
+let atelierVersion = '0.11.0-cm.3'
 const wslCreated = new Set<string>()
 
 /** The demo machines that answer: Atelier, and what's paired in WSL. */
@@ -289,7 +291,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return {
         hostname: 'atelier',
         home: '/home/alex',
-        serverVersion: '0.11.0-cm.3',
+        serverVersion: args.hostId === 'h1' ? atelierVersion : '0.11.0-cm.4',
         apiVersion: 1,
         tmux: { version: '3.4', session: 'ai' },
         claude: { path: '/home/alex/.local/bin/claude', version: '2.1.320' },
@@ -414,7 +416,12 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return host
     }
     case 'server_update':
-      return new Promise((resolve) => setTimeout(() => resolve('0.11.0-cm.3'), 800))
+      return new Promise((resolve) =>
+        setTimeout(() => {
+          if (args.hostId === 'h1') atelierVersion = '0.11.0-cm.4'
+          resolve('0.11.0-cm.4')
+        }, 800),
+      )
     case 'wsl_distros':
       return [
         { name: 'Ubuntu-22.04', running: true, version: 2, default: true, server: wslInstalled.has('Ubuntu-22.04'), serverUser: 'alex' },

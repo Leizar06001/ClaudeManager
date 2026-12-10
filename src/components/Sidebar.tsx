@@ -11,6 +11,7 @@ import { useRefreshInterval } from '../settings'
 import { useAttention } from '../activity'
 import { useFavorites } from '../favorites'
 import { ask, askText, tell } from '../dialogs'
+import { HostBadges } from './HostBadges'
 
 export function Sidebar({
   hosts,
@@ -142,7 +143,8 @@ function HostEntry({
         title={accounts.isError ? 'Injoignable' : host.hostname}
       >
         <span className={`dot ${status}`} />
-        {host.label}
+        <span className="grow">{host.label}</span>
+        <HostBadges host={host} onSelect={onSelect} first />
       </button>
       {accounts.data?.map((account) => {
         const active =
