@@ -3,6 +3,10 @@
 
 import { invoke } from '@tauri-apps/api/core'
 
+import type { TailscaleDevice } from './tailscalePolicy'
+
+export type { TailscaleDevice }
+
 export interface RemoteHost {
   id: string
   label: string
@@ -196,6 +200,27 @@ export interface StartRcServerResult {
   attachCommand: string | null
 }
 
+/** The tailnet as the Tailscale API gives it, to prepare a change of its rules. */
+export interface Tailnet {
+  policy: unknown
+  hujson: string
+  etag: string
+  devices: TailscaleDevice[]
+  thisComputer: string
+}
+
+export interface TagChange {
+  deviceId: string
+  name: string
+  tags: string[]
+}
+
+export interface TailscaleApplied {
+  backup: string
+  tagged: string[]
+  errors: string[]
+}
+
 /** A window's screen with its colors (SGR escapes) and scrollback: Claude Manager's server only. */
 export interface ColoredScreen {
   text: string
@@ -326,6 +351,11 @@ export const api = {
   hostUsage: (hostId: string, days: number) => invoke<UsageReport>('host_usage', { hostId, days }),
   openDataFolder: () => invoke<void>('open_data_folder'),
   openProjectPage: () => invoke<void>('open_project_page'),
+  openTailscaleKeys: () => invoke<void>('open_tailscale_keys'),
+  tailscaleTailnet: (token: string) => invoke<Tailnet>('tailscale_tailnet', { token }),
+  tailscaleValidate: (token: string, policy: unknown) => invoke<string | null>('tailscale_validate', { token, policy }),
+  tailscaleApply: (a: { token: string; policy: unknown | null; etag: string; hujson: string; tags: TagChange[] }) =>
+    invoke<TailscaleApplied>('tailscale_apply', a),
   openInClaude: (bridgeSessionId: string, inApp: boolean) =>
     invoke<void>('open_in_claude', { bridgeSessionId, inApp }),
   openClaudeUrl: (url: string) => invoke<void>('open_claude_url', { url }),

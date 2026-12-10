@@ -358,6 +358,32 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         errors: [],
       }
     }
+    case 'open_tailscale_keys':
+      return null
+    case 'tailscale_tailnet':
+      if (args.token !== 'tskey-api-demo') throw { kind: 'Remote', code: 'unauthorized', message: 'Tailscale refuse ce jeton : expiré, révoqué, ou sans droit d’administration ?' }
+      return {
+        policy: {
+          acls: [{ action: 'accept', src: ['*'], dst: ['*:*'] }],
+          ssh: [{ action: 'check', src: ['autogroup:member'], dst: ['autogroup:self'], users: ['autogroup:nonroot', 'root'] }],
+        },
+        hujson: '// Example/default ACLs\n{\n\t"acls": [{"action": "accept", "src": ["*"], "dst": ["*:*"]}],\n}\n',
+        etag: '"e1"',
+        thisComputer: 'PC-ALEX',
+        devices: [
+          { id: 'n1', name: 'atelier.tail1234.ts.net', hostname: 'atelier', addresses: ['100.101.102.103'], tags: [], user: 'alex@example.com', os: 'linux' },
+          { id: 'n3', name: 'pc-alex.tail1234.ts.net', hostname: 'PC-ALEX', addresses: ['100.90.9.9'], tags: [], user: 'alex@example.com', os: 'windows' },
+          { id: 'n4', name: 'phone.tail1234.ts.net', hostname: 'phone', addresses: ['100.90.9.10'], tags: [], user: 'alex@example.com', os: 'android' },
+        ],
+      }
+    case 'tailscale_validate':
+      return null
+    case 'tailscale_apply':
+      return {
+        backup: 'C:\\Users\\Alex\\AppData\\Roaming\\ClaudeManager\\tailscale\\policy-20261210-190000.hujson',
+        tagged: (args.tags as { name: string }[]).map((tag) => tag.name),
+        errors: [],
+      }
     case 'claude_hooks_set': {
       const names = (args.accounts as string[] | null) ?? Object.keys(claudeSettings)
       for (const name of names) claudeSettings[name] = { ...claudeSettings[name], activity: args.enabled as boolean }

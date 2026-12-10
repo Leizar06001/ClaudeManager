@@ -5,6 +5,7 @@ mod paths;
 mod remote;
 mod settings;
 mod ssh;
+mod tailscale;
 mod usage;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -66,6 +67,10 @@ pub fn run() {
             commands::claude_settings_get,
             commands::claude_settings_set,
             commands::claude_hooks_set,
+            commands::tailscale_tailnet,
+            commands::tailscale_validate,
+            commands::tailscale_apply,
+            commands::open_tailscale_keys,
             commands::open_in_claude,
             commands::open_claude_url,
         ])

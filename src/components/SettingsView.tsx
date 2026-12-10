@@ -8,6 +8,7 @@ import { EFFORTS, effortLabel, effortModels, MODELS, modelLabel } from '../claud
 import { notify } from '../watcher'
 import { MOD } from './CommandPalette'
 import { INSTALL_COMMAND } from './PairDialog'
+import { TailscaleDialog } from './TailscaleDialog'
 import { ErrorText, useAction } from './ui'
 
 function Row({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
@@ -38,6 +39,7 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
   const [applying, setApplying] = useState(false)
   const [applied, setApplied] = useState<{ text: string; errors: string[] } | null>(null)
 
+  const [tailscaleOpen, setTailscaleOpen] = useState(false)
   const [hooksBusy, setHooksBusy] = useState(false)
   const [hooksResult, setHooksResult] = useState<{ text: string; errors: boolean } | null>(null)
   const [tested, setTested] = useState<string | null>(null)
@@ -196,6 +198,19 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
         </Row>
         {applied && <p className={applied.errors.length ? 'callout warn' : 'small muted'}>{applied.text}</p>}
       </section>
+
+      <section className="card">
+        <h3>Sécurité</h3>
+        <Row
+          label="Tailscale : les règles du Tailnet"
+          help="Les machines qui font tourner Claude ne peuvent plus rien joindre d’autre sur ton Tailnet ; tes appareils les joignent toujours. Avec un jeton d’API Tailscale d’un jour, que l’app ne garde pas. Tu vois chaque changement avant qu’il soit appliqué."
+        >
+          <button type="button" onClick={() => setTailscaleOpen(true)}>
+            Configurer…
+          </button>
+        </Row>
+      </section>
+      {tailscaleOpen && <TailscaleDialog hosts={hosts} onClose={() => setTailscaleOpen(false)} />}
 
       <section className="card">
         <h3>Suivi de Claude et notifications</h3>

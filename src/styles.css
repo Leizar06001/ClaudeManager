@@ -1129,3 +1129,46 @@ kbd {
   font-weight: 600;
   margin-right: 0.25rem;
 }
+
+/* Tailscale : la fenêtre des règles */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.stack h4 {
+  margin: 0.4rem 0 0;
+}
+.stack ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+.callout.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: transparent;
+}
+.policy-diff {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 0;
+  padding: 0.5rem;
+  border-radius: 6px;
+  background: var(--term-bg);
+  color: var(--term-text);
+  font-size: 0.75rem;
+}
+.policy-diff span {
+  display: block;
+}
+.policy-diff .diff-add {
+  background: #12301f;
+  color: #a7f3c0;
+}
+.policy-diff .diff-del {
+  background: #3a1719;
+  color: #fecaca;
+}
+.policy-diff .diff-same {
+  color: #9aa3af;
+}

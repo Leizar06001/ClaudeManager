@@ -11,7 +11,7 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::error::{AppError, AppResult};
-use crate::{claude_config, settings, ssh, usage};
+use crate::{claude_config, settings, ssh, tailscale, usage};
 use crate::remote::{self, hosts::HostList, hosts::RemoteHost, secrets, PairingPreview};
 
 fn list() -> AppResult<HostList> {
@@ -456,6 +456,67 @@ pub async fn claude_hooks_set(
     Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
 }
 
+// ---- Tailscale : les règles du Tailnet ----
+
+#[tauri::command]
+pub async fn tailscale_tailnet(token: String) -> AppResult<tailscale::Tailnet> {
+    tailscale::tailnet(&token).await
+}
+
+#[tauri::command]
+pub async fn tailscale_validate(token: String, policy: serde_json::Value) -> AppResult<Option<String>> {
+    tailscale::validate(&token, &policy).await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagChange {
+    device_id: String,
+    name: String,
+    tags: Vec<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TailscaleApplied {
+    /// Where the policy as it was is kept.
+    backup: String,
+    tagged: Vec<String>,
+    errors: Vec<String>,
+}
+
+/// Keeps the policy as it was, writes the new one (if any) if nobody changed
+/// it meanwhile, then tags the devices (the policy first: it says who may).
+#[tauri::command]
+pub async fn tailscale_apply(
+    token: String,
+    policy: Option<serde_json::Value>,
+    etag: String,
+    hujson: String,
+    tags: Vec<TagChange>,
+) -> AppResult<TailscaleApplied> {
+    let dir = crate::paths::app_data_dir()?.join("tailscale");
+    std::fs::create_dir_all(&dir)?;
+    let backup = dir.join(format!("policy-{}.hujson", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    std::fs::write(&backup, hujson)?;
+    if let Some(policy) = &policy {
+        tailscale::set_policy(&token, policy, &etag).await?;
+    }
+    let mut tagged = Vec::new();
+    let mut errors = Vec::new();
+    for change in tags {
+        match tailscale::set_tags(&token, &change.device_id, &change.tags).await {
+            Ok(()) => tagged.push(change.name),
+            Err(err) => errors.push(format!("{} : {err}", change.name)),
+        }
+    }
+    Ok(TailscaleApplied {
+        backup: backup.display().to_string(),
+        tagged,
+        errors,
+    })
+}
+
 // ---- Paramètres ----
 
 #[tauri::command]
@@ -506,6 +567,12 @@ pub fn open_in_claude(app: AppHandle, bridge_session_id: String, in_app: bool) -
 #[tauri::command]
 pub fn open_project_page(app: AppHandle) -> AppResult<()> {
     open(&app, "https://github.com/Leizar06001/ClaudeManager")
+}
+
+/// Tailscale's page for making an API access token.
+#[tauri::command]
+pub fn open_tailscale_keys(app: AppHandle) -> AppResult<()> {
+    open(&app, "https://login.tailscale.com/admin/settings/keys")
 }
 
 /// Opens a page on claude.ai, such as a Remote Control server's environment.
