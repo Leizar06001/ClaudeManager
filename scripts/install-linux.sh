@@ -25,9 +25,11 @@
 #   CM_SERVER_VERSION=v0.11.0-cm.3   version du serveur (celle que l'app connaît)
 #   CM_NO_TAILSCALE=1                ancien nom de CM_NETWORK=lan
 #   CM_WSL=1                         lancé par l'app dans une distribution WSL de ce PC
+#   CM_PORT=7443                     le port du serveur (en WSL, un par distribution)
 
 # Le port du serveur.
-CM_PORT=7443
+CM_PORT="${CM_PORT:-7443}"
+[[ "$CM_PORT" =~ ^[0-9]{4,5}$ ]] || { echo "CM_PORT=$CM_PORT : un numéro de port." >&2; exit 1; }
 
 # Tout est dans des fonctions, main appelé à la dernière ligne : un
 # téléchargement coupé en route n'exécute rien.

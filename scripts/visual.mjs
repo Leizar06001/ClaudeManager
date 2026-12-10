@@ -313,9 +313,16 @@ try {
 
   // This PC's WSL: install in one distribution, pair with the other in one click.
   await page.locator('tr', { hasText: 'Debian' }).getByRole('button', { name: 'Installer le serveur' }).click()
-  await page.getByText('Une console installe le serveur').waitFor()
+  await page.getByText('Une console travaille').waitFor()
   await page.locator('tr', { hasText: 'Debian' }).getByRole('button', { name: 'Appairer' }).waitFor({ timeout: 10_000 })
+  await page.getByRole('button', { name: 'Nouvelle distribution pour Claude…' }).click()
+  const folder = page.getByLabel('Dossier de la distribution')
+  await page.waitForFunction(() => [...document.querySelectorAll('label input')].some((input) => input.value.includes('ClaudeManager\\wsl')))
+  await page.getByLabel('Nom de la distribution').fill('cm-test')
+  await folder.fill('D:\\WSL\\cm-test')
   await shot('09d-pair-wsl')
+  await page.getByRole('button', { name: 'Créer', exact: true }).click()
+  await page.locator('tr', { hasText: 'cm-test' }).getByRole('button', { name: 'Installer le serveur' }).waitFor()
   await page.locator('tr', { hasText: 'Ubuntu-22.04' }).getByRole('button', { name: 'Appairer' }).click()
   await page.getByRole('heading', { name: 'Ubuntu-22.04 (WSL)' }).waitFor()
   await page.getByText('WSL : Ubuntu-22.04').waitFor()

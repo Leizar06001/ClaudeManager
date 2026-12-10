@@ -47,16 +47,34 @@ pub async fn host_pair(
 
 /// This PC's WSL distributions, and which have the server.
 #[tauri::command]
-pub async fn wsl_distros() -> AppResult<Vec<crate::wsl::Distro>> {
+pub async fn wsl_distros() -> AppResult<Option<Vec<crate::wsl::Distro>>> {
     tauri::async_runtime::spawn_blocking(crate::wsl::distros)
         .await
         .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
 }
 
+/// Opens a console that makes a new WSL distribution, for Claude.
+#[tauri::command]
+pub fn wsl_create(name: String, folder: String) -> AppResult<()> {
+    crate::wsl::create(&name, &folder)
+}
+
+/// Where a new WSL distribution goes unless told otherwise.
+#[tauri::command]
+pub fn wsl_default_folder(name: String) -> String {
+    crate::wsl::default_folder(&name)
+}
+
 /// Opens a console that installs the server in a WSL distribution.
 #[tauri::command]
 pub fn wsl_install(distro: String) -> AppResult<()> {
-    crate::wsl::install(&distro)
+    let taken: Vec<u16> = list()?
+        .load()?
+        .iter()
+        .filter(|host| host.wsl_distro.is_some())
+        .map(|host| crate::tunnel::remote_port(&host.addresses))
+        .collect();
+    crate::wsl::install(&distro, &taken)
 }
 
 /// Pairs with the server in a WSL distribution: its code, fetched through
@@ -65,7 +83,7 @@ pub fn wsl_install(distro: String) -> AppResult<()> {
 pub async fn wsl_pair(distro: String, user: Option<String>, label: Option<String>) -> AppResult<RemoteHost> {
     let user = user.map(|user| user.trim().to_owned()).filter(|user| !user.is_empty());
     let (for_code, user_for_code) = (distro.clone(), user.clone());
-    let code = tauri::async_runtime::spawn_blocking(move || crate::wsl::pairing_code(&for_code, user_for_code.as_deref()))
+    let (code, user) = tauri::async_runtime::spawn_blocking(move || crate::wsl::pairing_code(&for_code, user_for_code.as_deref()))
         .await
         .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
     let label = label.or_else(|| Some(format!("{distro} (WSL)")));

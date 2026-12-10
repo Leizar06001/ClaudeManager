@@ -383,7 +383,10 @@ export const api = {
   hostSetTunnel: (hostId: string, port: number | null) => invoke<RemoteHost>('host_set_tunnel', { hostId, port }),
   hostTunnelPort: (hostId: string) => invoke<number | null>('host_tunnel_port', { hostId }),
   tailnetPeers: () => invoke<TailnetPeer[]>('tailnet_peers'),
-  wslDistros: () => invoke<WslDistro[]>('wsl_distros'),
+  /** null: no WSL on this PC (or not Windows). */
+  wslDistros: () => invoke<WslDistro[] | null>('wsl_distros'),
+  wslCreate: (name: string, folder: string) => invoke<void>('wsl_create', { name, folder }),
+  wslDefaultFolder: (name: string) => invoke<string>('wsl_default_folder', { name }),
   wslInstall: (distro: string) => invoke<void>('wsl_install', { distro }),
   wslPair: (distro: string, user: string | null, label: string | null) =>
     invoke<RemoteHost>('wsl_pair', { distro, user, label }),

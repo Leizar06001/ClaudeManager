@@ -103,6 +103,13 @@ pub async fn pair(
             return Err(AppError::Validation("that isn't a Linux user name".into()));
         }
     }
+    // WSL: the distribution may have just started; wait for its server.
+    if let Some(wsl) = &in_wsl {
+        let (distro, port) = (wsl.distro.clone(), crate::tunnel::remote_port(&code.hosts));
+        tauri::async_runtime::spawn_blocking(move || crate::wsl::wake(&distro, port))
+            .await
+            .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
+    }
     let existing = list
         .load()?
         .into_iter()

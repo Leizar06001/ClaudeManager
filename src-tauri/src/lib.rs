@@ -91,6 +91,8 @@ pub fn run() {
             commands::open_shell,
             commands::wsl_distros,
             commands::wsl_install,
+            commands::wsl_create,
+            commands::wsl_default_folder,
             commands::wsl_pair,
             commands::settings_get,
             commands::settings_set,

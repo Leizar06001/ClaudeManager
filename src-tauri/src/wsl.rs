@@ -91,46 +91,116 @@ pub fn command(distro: &str, user: Option<&str>, args: &[&str]) -> AppResult<Com
 /// Who has the server installed: the default user first, then the others.
 const FIND_SERVER: &str = r#"for home in "$HOME" /home/* /root; do bin="$home/.local/bin/remote-control-conductor-server"; [ -x "$bin" ] && exec stat -c %U "$bin"; done; exit 3"#;
 
-pub fn distros() -> AppResult<Vec<Distro>> {
+/// `wsl.exe <args>` succeeds.
+fn wsl_says_ok(args: &[&str]) -> bool {
+    let mut command = Command::new("wsl.exe");
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    crate::ssh::hidden(&mut command).status().is_ok_and(|status| status.success())
+}
+
+/// Who has the server in the distribution (starting it if it doesn't run):
+/// `Some(None)` when nobody, `None` when it couldn't say.
+fn find_server(distro: &str) -> AppResult<Option<Option<String>>> {
+    let Ok(found) = command(distro, None, &["sh", "-c", FIND_SERVER])?.stdin(Stdio::null()).stderr(Stdio::null()).output() else {
+        return Ok(None);
+    };
+    let user = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+    Ok(Some((found.status.success() && crate::remote::ssh_user_ok(&user)).then_some(user)))
+}
+
+/// The distributions, or `None` when this PC has no WSL (or isn't Windows).
+pub fn distros() -> AppResult<Option<Vec<Distro>>> {
     if !cfg!(windows) {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let mut list = Command::new("wsl.exe");
     list.args(["-l", "-v"]).stdin(Stdio::null());
     let output = match crate::ssh::hidden(&mut list).output() {
         Ok(output) if output.status.success() => output,
-        // No WSL on this PC.
-        _ => return Ok(Vec::new()),
+        // WSL without a distribution says so with a failure.
+        _ => return Ok(wsl_says_ok(&["--version"]).then(Vec::new)),
     };
     let mut distros = distros_from(&decode(&output.stdout));
     for distro in distros.iter_mut().filter(|distro| distro.running && distro.version == 2) {
-        let found = command(&distro.name, None, &["sh", "-c", FIND_SERVER])?
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output();
-        let Ok(found) = found else { continue };
-        let user = String::from_utf8_lossy(&found.stdout).trim().to_owned();
-        distro.server = Some(found.status.success());
-        distro.server_user = (found.status.success() && crate::remote::ssh_user_ok(&user)).then_some(user);
+        let Some(found) = find_server(&distro.name)? else { continue };
+        distro.server = Some(found.is_some());
+        distro.server_user = found;
     }
-    Ok(distros)
+    Ok(Some(distros))
+}
+
+/// The distribution a new one is made from.
+pub const NEW_DISTRO_FROM: &str = "Ubuntu-24.04";
+
+/// A folder for a new distribution: an absolute Windows path that the
+/// console's command line takes as is.
+fn folder_ok(folder: &str) -> bool {
+    let bytes = folder.as_bytes();
+    folder.len() <= 200
+        && bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && folder[1..].starts_with(":\\")
+        && !folder.chars().any(|c| c.is_control() || "\"%^!<>|&*?".contains(c))
+        && !folder[2..].contains(':')
+}
+
+/// Where a new distribution goes when nothing else is said.
+pub fn default_folder(name: &str) -> String {
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| "C:\\WSL".into());
+    format!("{base}\\ClaudeManager\\wsl\\{name}")
+}
+
+/// Open a console that makes a new distribution `name` in `folder`, from
+/// Ubuntu, without starting it: its first start (installing the server)
+/// runs as root, and the install script offers a dedicated user.
+pub fn create(name: &str, folder: &str) -> AppResult<()> {
+    if !distro_ok(name) {
+        return Err(AppError::Validation(format!("{name:?} : lettres, chiffres, . _ et - seulement")));
+    }
+    let folder = folder.trim().trim_end_matches('\\');
+    if !folder_ok(folder) {
+        return Err(AppError::Validation(format!(
+            "{folder:?} : un dossier complet, comme D:\\WSL\\{name}, sans % ^ ! & < > | * ?"
+        )));
+    }
+    let words: Vec<String> =
+        ["--install", NEW_DISTRO_FROM, "--name", name, "--location", folder, "--no-launch"].iter().map(|word| (*word).to_owned()).collect();
+    crate::ssh::open_console_running("wsl.exe", &words)
+}
+
+/// The first port from 7443 that no paired distribution uses (`taken`) and
+/// nothing answers on: WSL 2's distributions share one network, so each
+/// server needs its own.
+fn free_port(taken: &[u16]) -> Option<u16> {
+    (7443..7543).find(|port| !taken.contains(port) && !answers(*port))
 }
 
 /// Open a console that installs the server in the distribution, listening
-/// on the distribution itself only (WSL forwards localhost to Windows).
-pub fn install(distro: &str) -> AppResult<()> {
+/// on the distribution itself only (WSL forwards localhost to Windows), on
+/// a port of its own.
+pub fn install(distro: &str, taken: &[u16]) -> AppResult<()> {
     if !distro_ok(distro) {
         return Err(AppError::Validation(format!("{distro:?} isn't a WSL distribution")));
     }
-    let script = "curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/install-linux.sh | CM_NETWORK=ssh CM_WSL=1 bash";
+    let port = free_port(taken).ok_or_else(|| AppError::Validation("no free port from 7443 to 7542".into()))?;
+    let script = format!(
+        "curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/install-linux.sh | CM_NETWORK=ssh CM_WSL=1 CM_PORT={port} bash"
+    );
+    let script = script.as_str();
     let words: Vec<String> = ["-d", distro, "--exec", "bash", "-lc", script].iter().map(|word| (*word).to_owned()).collect();
     crate::ssh::open_console_running("wsl.exe", &words)
 }
 
-/// Have the server in the distribution make a pairing code.
-pub fn pairing_code(distro: &str, user: Option<&str>) -> AppResult<String> {
+/// Have the server in the distribution make a pairing code: the code, and
+/// the user it runs as.
+pub fn pairing_code(distro: &str, user: Option<&str>) -> AppResult<(String, Option<String>)> {
     use std::io::Write;
-    let mut child = command(distro, user, &["sh", "-s"])?
+    // Not said: whoever has the server (maybe a dedicated user).
+    let found = match user {
+        Some(user) => Some(user.to_owned()),
+        None => find_server(distro)?.flatten(),
+    };
+    let mut child = command(distro, found.as_deref(), &["sh", "-s"])?
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -142,7 +212,7 @@ pub fn pairing_code(distro: &str, user: Option<&str>) -> AppResult<String> {
     let output = child.wait_with_output()?;
     let said = String::from_utf8_lossy(&output.stdout);
     if let Some(code) = crate::discover::code_in(&said) {
-        return Ok(code);
+        return Ok((code, found));
     }
     if said.contains("cm:no-server") {
         return Err(AppError::NotFound(format!(
@@ -225,6 +295,18 @@ mod tests {
             .collect();
         assert_eq!(decode(&utf16), "  NAME  STATE  VERSION\r\n");
         assert_eq!(decode(b"plain"), "plain");
+    }
+
+    #[test]
+    fn takes_whole_windows_folders_only() {
+        assert!(folder_ok("D:\\WSL\\cm-test"));
+        assert!(folder_ok("C:\\Users\\Alex Martin\\WSL\\claude"));
+        assert!(!folder_ok("WSL\\cm-test"));
+        assert!(!folder_ok("D:WSL"));
+        assert!(!folder_ok("D:\\%TEMP%\\x"));
+        assert!(!folder_ok("D:\\a & calc"));
+        assert!(!folder_ok("D:\\a\"b"));
+        assert!(!folder_ok("\\\\server\\share"));
     }
 
     #[test]

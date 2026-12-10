@@ -232,6 +232,21 @@ function TailnetMachines({ onCode }: { onCode: (code: string) => void }) {
 const INSTALL_WATCH = 5 * 60 * 1000
 
 /**
+ * The distributions seen with the server: whether one has it is only
+ * checked while it runs (checking would start it), and WSL stops a
+ * distribution soon after its last console closes.
+ */
+const SEEN_KEY = 'wslServers'
+function seenServers(): string[] {
+  try {
+    const seen: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]')
+    return Array.isArray(seen) ? seen.filter((name): name is string => typeof name === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/**
  * This PC's WSL distributions (Windows): installing the server in one, in
  * a console, then pairing with it in one click, through 127.0.0.1.
  */
@@ -250,12 +265,26 @@ function WslMachines({ onPaired }: { onPaired: (host: RemoteHost) => void }) {
     if (done) setWatchUntil(Date.now() + INSTALL_WATCH)
   }
 
+  async function create(name: string, folder: string) {
+    const done = await action.run('create', () => api.wslCreate(name, folder).then(() => true))
+    if (done) setWatchUntil(Date.now() + INSTALL_WATCH)
+    return Boolean(done)
+  }
+
   async function pair(distro: WslDistro) {
     const host = await action.run(`pair-${distro.name}`, () => api.wslPair(distro.name, distro.serverUser, null))
     if (host) onPaired(host)
   }
 
-  if (!distros.data?.length) return null
+  // Not Windows, or no WSL.
+  if (!distros.data) return null
+  const seen = seenServers()
+  const found = distros.data.filter((distro) => distro.server && !seen.includes(distro.name)).map((distro) => distro.name)
+  if (found.length) localStorage.setItem(SEEN_KEY, JSON.stringify([...seen, ...found]))
+  // Stopped, but seen with the server: pairing starts it.
+  const list = distros.data.map((distro) =>
+    distro.server === null && seen.includes(distro.name) ? { ...distro, server: true } : distro,
+  )
   return (
     <div className="callout small">
       <strong>Ce PC : WSL</strong>
@@ -266,7 +295,7 @@ function WslMachines({ onPaired }: { onPaired: (host: RemoteHost) => void }) {
       </span>
       <table className="table">
         <tbody>
-          {distros.data.map((distro) => {
+          {list.map((distro) => {
             const paired = (hosts.data ?? []).find((host) => host.wslDistro === distro.name)
             return (
               <tr key={distro.name}>
@@ -308,12 +337,59 @@ function WslMachines({ onPaired }: { onPaired: (host: RemoteHost) => void }) {
           })}
         </tbody>
       </table>
+      <NewDistro busy={action.busy !== null} onCreate={create} />
       {Date.now() < watchUntil && (
         <p className="muted">
-          Une console installe le serveur et pose ses questions. Quand elle a fini, « Appairer » apparaît ici.
+          Une console travaille (téléchargement, installation, questions). Quand elle a fini, la suite apparaît ici.
         </p>
       )}
       <ErrorText error={action.error} />
     </div>
+  )
+}
+
+/** A new distribution just for Claude: Ubuntu, in a folder of one's choice. */
+function NewDistro({ busy, onCreate }: { busy: boolean; onCreate: (name: string, folder: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('claude-manager')
+  const [folder, setFolder] = useState<string | null>(null)
+  const defaultFolder = useQuery({ queryKey: ['wslDefaultFolder', name], queryFn: () => api.wslDefaultFolder(name), enabled: open })
+  const shownFolder = folder ?? defaultFolder.data ?? ''
+
+  if (!open)
+    return (
+      <p>
+        <button type="button" className="link" onClick={() => setOpen(true)}>
+          Nouvelle distribution pour Claude…
+        </button>
+      </p>
+    )
+  return (
+    <form
+      className="stack"
+      onSubmit={async (event) => {
+        event.preventDefault()
+        if (await onCreate(name.trim(), shownFolder.trim())) setOpen(false)
+      }}
+    >
+      <p className="muted">
+        Une Ubuntu 24.04 à part, rien que pour Claude : environ 2 Go une fois Claude installé. Pour la supprimer plus tard :
+        wsl --unregister {name || '<nom>'} (efface tout ce qu’elle contient).
+      </p>
+      <label>
+        Nom <input aria-label="Nom de la distribution" value={name} onChange={(event) => setName(event.target.value)} spellCheck={false} />
+      </label>
+      <label>
+        Dossier <input aria-label="Dossier de la distribution" value={shownFolder} onChange={(event) => setFolder(event.target.value)} spellCheck={false} />
+      </label>
+      <div className="row">
+        <button type="submit" className="primary" disabled={busy || !name.trim() || !shownFolder.trim()}>
+          Créer
+        </button>
+        <button type="button" onClick={() => setOpen(false)}>
+          Annuler
+        </button>
+      </div>
+    </form>
   )
 }

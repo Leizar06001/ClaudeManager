@@ -47,6 +47,7 @@ const hosts: RemoteHost[] = [
 ]
 
 const wslInstalled = new Set<string>(['Ubuntu-22.04'])
+const wslCreated = new Set<string>()
 
 /** The demo machines that answer: Atelier, and what's paired in WSL. */
 const answers = (hostId: unknown) => hostId === 'h1' || String(hostId).startsWith('wsl-')
@@ -418,7 +419,14 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return [
         { name: 'Ubuntu-22.04', running: true, version: 2, default: true, server: wslInstalled.has('Ubuntu-22.04'), serverUser: 'alex' },
         { name: 'Debian', running: false, version: 2, default: false, server: wslInstalled.has('Debian') ? true : null, serverUser: null },
+        ...[...wslCreated].map((name) => ({ name, running: false, version: 2, default: false, server: wslInstalled.has(name) ? true : null, serverUser: wslInstalled.has(name) ? 'claude' : null })),
       ]
+    case 'wsl_default_folder':
+      return `C:\\Users\\Alex\\AppData\\Local\\ClaudeManager\\wsl\\${args.name}`
+    case 'wsl_create':
+      if (!/^[A-Za-z]:\\/.test(args.folder as string)) throw { kind: 'Validation', message: `"${args.folder}" : un dossier complet, comme D:\\WSL\\${args.name}` }
+      wslCreated.add(args.name as string)
+      return null
     case 'wsl_install':
       wslInstalled.add(args.distro as string)
       return null
