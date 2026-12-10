@@ -1,13 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { api, errorMessage, type RemoteHost, type TmuxWindow } from '../api'
 import { ArchivesPanel } from './ArchivesPanel'
 import { LoginDialog } from './LoginDialog'
+import { ModelPicker } from './ModelPicker'
 import { RcServersPanel } from './RcServersPanel'
 import { SessionsPanel } from './SessionsPanel'
 import { Badge, ErrorText, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
+import { useRefreshInterval } from '../settings'
 
 export interface OpenWindow {
   window: TmuxWindow
@@ -19,21 +21,28 @@ type Tab = 'sessions' | 'servers' | 'archives'
 export function AccountView({
   host,
   account: name,
+  open,
   onGone,
 }: {
   host: RemoteHost
   account: string
+  /** A window to show on arrival (a session just started that asks something). */
+  open?: OpenWindow
   onGone: (renamedTo?: string) => void
 }) {
+  const accountsRefresh = useRefreshInterval(3)
   const accounts = useQuery({
     queryKey: ['accounts', host.id],
     queryFn: () => api.accountsList(host.id),
-    refetchInterval: 15_000,
+    refetchInterval: accountsRefresh,
   })
   const account = accounts.data?.find((candidate) => candidate.name === name)
   const [tab, setTab] = useState<Tab>('sessions')
   const [login, setLogin] = useState<null | { switching: boolean }>(null)
-  const [openWindow, setOpenWindow] = useState<OpenWindow | null>(null)
+  const [openWindow, setOpenWindow] = useState<OpenWindow | null>(open ?? null)
+  useEffect(() => {
+    if (open) setOpenWindow(open)
+  }, [open])
   const action = useAction()
   const ids = { hostId: host.id, account: name }
 
@@ -98,6 +107,7 @@ export function AccountView({
               )}
             </p>
           )}
+          {account && <ModelPicker host={host} account={name} />}
         </div>
         <div className="actions">
           {account && !account.signedIn && (
@@ -122,16 +132,15 @@ export function AccountView({
               onChange={(e) => action.run('color', () => api.accountSetColor({ ...ids, color: e.target.value }))}
             />
           </label>
-          {!account?.linked && (
+          {/* « default » est ~/.claude : le serveur ne le renomme ni ne le supprime. */}
+          {account && !account.linked && !account.isDefault && (
             <>
               <button type="button" onClick={rename}>
                 Renommer
               </button>
-              {!account?.isDefault && (
-                <button type="button" className="danger" onClick={remove}>
-                  Supprimer
-                </button>
-              )}
+              <button type="button" className="danger" onClick={remove}>
+                Supprimer
+              </button>
             </>
           )}
         </div>

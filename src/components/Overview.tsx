@@ -1,39 +1,66 @@
 import { useQueries } from '@tanstack/react-query'
+import { AppWindow, Eye, Globe, SquareTerminal } from 'lucide-react'
+import { useState } from 'react'
 
-import { api, type RemoteAccount, type RemoteHost, type RemoteSession } from '../api'
-import { sessionTitle } from './SessionsPanel'
-import { Badge, shortPath, timeAgo } from './ui'
+import { api, type RemoteAccount, type RemoteHost, type RemoteSession, type TmuxWindow, tmuxAttach } from '../api'
+import { useRefreshInterval, useSettings } from '../settings'
+import { useContextMenu } from './ContextMenu'
+import { IconButton } from './IconButton'
+import { clickAction, isRowClick, sessionTitle } from './SessionsPanel'
+import { Badge, ErrorText, shortPath, timeAgo, useAction } from './ui'
+import { WindowDialog } from './WindowDialog'
 
 interface Row {
   host: RemoteHost
   account: RemoteAccount
   session: RemoteSession
+  serverTmux: string | undefined
+}
+
+interface Shown {
+  host: RemoteHost
+  account: string
+  window: TmuxWindow
+  title: string
 }
 
 /** Every session with Remote Control connected, on every host, grouped by Claude account. */
 export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () => void }) {
+  const menu = useContextMenu()
+  const { settings } = useSettings()
+  const action = useAction()
+  const [shown, setShown] = useState<Shown | null>(null)
+  const accountsRefresh = useRefreshInterval(3)
+  const sessionsRefresh = useRefreshInterval(2)
   const accountQueries = useQueries({
     queries: hosts.map((host) => ({
       queryKey: ['accounts', host.id],
       queryFn: () => api.accountsList(host.id),
-      refetchInterval: 15_000,
+      refetchInterval: accountsRefresh,
     })),
   })
+  const infoQueries = useQueries({
+    queries: hosts.map((host) => ({ queryKey: ['info', host.id], queryFn: () => api.hostInfo(host.id) })),
+  })
   const pairs = hosts.flatMap((host, index) =>
-    (accountQueries[index]?.data ?? []).map((account) => ({ host, account })),
+    (accountQueries[index]?.data ?? []).map((account) => ({
+      host,
+      account,
+      serverTmux: infoQueries[index]?.data?.tmux?.session,
+    })),
   )
   const sessionQueries = useQueries({
     queries: pairs.map(({ host, account }) => ({
       queryKey: ['sessions', host.id, account.name],
       queryFn: () => api.sessionsList({ hostId: host.id, account: account.name }),
-      refetchInterval: 10_000,
+      refetchInterval: sessionsRefresh,
     })),
   })
 
-  const rows: Row[] = pairs.flatMap(({ host, account }, index) =>
+  const rows: Row[] = pairs.flatMap(({ host, account, serverTmux }, index) =>
     (sessionQueries[index]?.data ?? [])
       .filter((session) => session.remoteControl || session.remoteControlConnecting)
-      .map((session) => ({ host, account, session })),
+      .map((session) => ({ host, account, session, serverTmux })),
   )
   const groups = new Map<string, Row[]>()
   for (const row of rows) {
@@ -65,43 +92,82 @@ export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () =>
       {offline.length > 0 && (
         <p className="callout warn">Injoignable : {offline.map((host) => host.label).join(', ')}</p>
       )}
+      <ErrorText error={action.error} />
       {groups.size === 0 && <p className="muted">Aucune session connectée.</p>}
       {[...groups.entries()].map(([email, group]) => (
         <section className="card" key={email}>
           <h3>{email}</h3>
           <table className="table">
             <tbody>
-              {group.map(({ host, account, session }) => (
-                <tr key={`${host.id}/${session.id}`}>
-                  <td className="grow">
-                    <div className="title-line">
-                      <span className="swatch" style={{ background: host.profiles[account.name]?.color ?? '#94a3b8' }} />
-                      <strong>{sessionTitle(session)}</strong>
-                      {session.remoteControlConnecting && <Badge>connexion…</Badge>}
-                      {session.updatePending && <Badge tone="warn">màj à redémarrer</Badge>}
-                    </div>
-                    <div className="small muted">
-                      {host.label} · {account.name} · {shortPath(session.cwd, undefined)} · {timeAgo(session.updatedAt)}
-                    </div>
-                  </td>
-                  <td className="actions nowrap">
-                    {session.bridgeSessionId && (
-                      <>
-                        <button type="button" onClick={() => api.openInClaude(session.bridgeSessionId!, false)}>
-                          claude.ai
-                        </button>
-                        <button type="button" onClick={() => api.openInClaude(session.bridgeSessionId!, true)}>
-                          App
-                        </button>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {group.map(({ host, account, session, serverTmux }) => {
+                const title = sessionTitle(session)
+                const own = session.window && serverTmux !== undefined && session.window.session === serverTmux
+                const showWindow = () =>
+                  session.window && setShown({ host, account: account.name, window: session.window, title })
+                const ssh = () =>
+                  session.window && action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(session.window!)))
+                const click = clickAction(session, serverTmux, settings.sessionClick)
+                return (
+                  <tr
+                    key={`${host.id}/${session.id}`}
+                    className={click ? 'clickable' : undefined}
+                    title={click === 'window' ? 'Clic : afficher la fenêtre' : click === 'ssh' ? 'Clic : ouvrir en SSH' : undefined}
+                    onClick={(event) => {
+                      if (!isRowClick(event)) return
+                      if (click === 'window') showWindow()
+                      else if (click === 'ssh') void ssh()
+                    }}
+                    onContextMenu={(event) =>
+                      menu.open(event, [
+                        menu.copySelection(),
+                        'separator',
+                        session.bridgeSessionId ? { label: 'Ouvrir sur claude.ai', onClick: () => api.openInClaude(session.bridgeSessionId!, false) } : null,
+                        session.bridgeSessionId ? { label: "Ouvrir dans l'app Claude", onClick: () => api.openInClaude(session.bridgeSessionId!, true) } : null,
+                        own ? { label: 'Afficher la fenêtre', onClick: showWindow } : null,
+                        session.window ? { label: 'Ouvrir en SSH', onClick: ssh } : null,
+                        'separator',
+                        menu.copy('Copier le dossier', session.cwd),
+                        menu.copy("Copier l'ID de session", session.id),
+                      ])
+                    }
+                  >
+                    <td className="grow">
+                      <div className="title-line">
+                        <span className="swatch" style={{ background: host.profiles[account.name]?.color ?? '#94a3b8' }} />
+                        <strong>{title}</strong>
+                        {session.remoteControlConnecting && <Badge>connexion…</Badge>}
+                        {session.updatePending && <Badge tone="warn">màj à redémarrer</Badge>}
+                      </div>
+                      <div className="small muted">
+                        {host.label} · {account.name} · {shortPath(session.cwd, undefined)} · {timeAgo(session.updatedAt)}
+                      </div>
+                    </td>
+                    <td className="actions nowrap">
+                      {session.bridgeSessionId && (
+                        <>
+                          <IconButton icon={Globe} tone="claude" label="Ouvrir sur claude.ai" onClick={() => api.openInClaude(session.bridgeSessionId!, false)} />
+                          <IconButton icon={AppWindow} tone="claude" label="Ouvrir dans l'app Claude" onClick={() => api.openInClaude(session.bridgeSessionId!, true)} />
+                        </>
+                      )}
+                      {own && <IconButton icon={Eye} tone="window" label="Fenêtre : voir l'écran et taper dedans, ici" onClick={showWindow} />}
+                      {session.window && <IconButton icon={SquareTerminal} tone="window" label="SSH : ouvrir la fenêtre dans un terminal" onClick={ssh} />}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </section>
       ))}
+      {shown && (
+        <WindowDialog
+          host={shown.host}
+          account={shown.account}
+          window={shown.window}
+          title={shown.title}
+          onClose={() => setShown(null)}
+        />
+      )}
     </div>
   )
 }

@@ -13,6 +13,82 @@ export interface RemoteHost {
   pairedAt: string
   lastGoodAddress: string | null
   profiles: Record<string, { color: string }>
+  sshUser: string | null
+  sshKey: string | null
+}
+
+export interface SshKey {
+  path: string
+  kind: string
+  comment: string
+}
+
+export type SshAccess =
+  | { status: 'ready' }
+  | { status: 'asksPassword' }
+  | { status: 'keyRefused' }
+  | { status: 'hostKeyChanged' }
+  | { status: 'unreachable'; detail: string }
+
+export interface Settings {
+  theme: 'system' | 'light' | 'dark'
+  refreshSeconds: number
+  autoUpdate: boolean
+  defaultSshKey: string | null
+  sshAcceptNewHostKeys: boolean
+  sessionClick: 'window' | 'ssh' | 'none'
+  notify: boolean
+  favorites: Favorite[]
+  defaultModel: string | null
+  defaultEffort: string | null
+}
+
+/** An account's settings.json: model, and effort per model id. */
+export type ClaudeSettings = { model: string | null; efforts: Record<string, string> } | { error: string }
+
+export interface Favorite {
+  id: string
+  name: string
+  hostId: string
+  account: string
+  cwd: string
+  trustFolder: boolean
+}
+
+export interface Health {
+  diskTotal: number
+  diskFree: number
+  memTotal: number
+  memAvailable: number
+  load1: number
+  load5: number
+  cpus: number
+  uptimeSeconds: number
+}
+
+export interface PlanLimit {
+  /** Percent used, 0–100. */
+  utilization: number | null
+  resetsAt: string | null
+}
+
+export type AccountLimits =
+  | {
+      plan: string | null
+      limits: Record<string, PlanLimit>
+      extra: { is_enabled: boolean | null; monthly_limit: number | null; used_credits: number | null; utilization: number | null } | null
+      error?: undefined
+    }
+  | { error: string; plan?: string | null }
+
+/** `[hourUtc, model, input, output, cacheWrite, cacheRead, replies]` */
+export type UsageHour = [string, string, number, number, number, number, number]
+/** `[sessionId, cwd, last, input, output, cacheWrite, cacheRead, replies]` */
+export type UsageSession = [string, string | null, string, number, number, number, number, number]
+
+export interface UsageReport {
+  accounts: Record<string, { hours: UsageHour[]; sessions: UsageSession[] }>
+  errors: string[]
 }
 
 export interface PairingPreview {
@@ -173,6 +249,7 @@ export const api = {
   hostPair: (code: string, label: string | null) => invoke<RemoteHost>('host_pair', { code, label }),
   hostRename: (hostId: string, label: string) => invoke<RemoteHost>('host_rename', { hostId, label }),
   hostRemove: (hostId: string) => invoke<void>('host_remove', { hostId }),
+  hostSetSshUser: (hostId: string, user: string | null) => invoke<RemoteHost>('host_set_ssh_user', { hostId, user }),
   hostInfo: (hostId: string) => invoke<HostInfo>('host_info', { hostId }),
   hostSetSettings: (hostId: string, settings: HostSettings) =>
     invoke<HostSettings>('host_set_settings', { hostId, settings }),
@@ -210,9 +287,36 @@ export const api = {
   windowScreen: (a: HA & { windowId: string }) => invoke<WindowScreen>('window_screen', a),
   windowKeys: (a: HA & { windowId: string; keys: WindowKey[] }) => invoke<WindowScreen>('window_keys', a),
   openTerminal: (hostId: string, attach: string) => invoke<void>('open_terminal', { hostId, attach }),
+  sshKeysList: () => invoke<SshKey[]>('ssh_keys_list'),
+  sshKeyGenerate: () => invoke<SshKey>('ssh_key_generate'),
+  hostSetSshKey: (hostId: string, key: string | null) => invoke<RemoteHost>('host_set_ssh_key', { hostId, key }),
+  sshProbe: (hostId: string) => invoke<SshAccess>('ssh_probe', { hostId }),
+  sshInstallKey: (hostId: string) => invoke<void>('ssh_install_key', { hostId }),
+  settingsGet: () => invoke<Settings>('settings_get'),
+  settingsSet: (settings: Settings) => invoke<Settings>('settings_set', { settings }),
+  claudeSettingsGet: (hostId: string) => invoke<Record<string, ClaudeSettings>>('claude_settings_get', { hostId }),
+  claudeSettingsSet: (a: {
+    hostId: string
+    /** `null`: every account of the host. */
+    accounts: string[] | null
+    model: string | null
+    effort: string | null
+    effortModels: string[]
+  }) => invoke<Record<string, ClaudeSettings>>('claude_settings_set', a),
+  hostLimits: (hostId: string) => invoke<Record<string, AccountLimits>>('host_limits', { hostId }),
+  hostHealth: (hostId: string) => invoke<Health>('host_health', { hostId }),
+  hostUsage: (hostId: string, days: number) => invoke<UsageReport>('host_usage', { hostId, days }),
+  openDataFolder: () => invoke<void>('open_data_folder'),
+  openProjectPage: () => invoke<void>('open_project_page'),
   openInClaude: (bridgeSessionId: string, inApp: boolean) =>
     invoke<void>('open_in_claude', { bridgeSessionId, inApp }),
   openClaudeUrl: (url: string) => invoke<void>('open_claude_url', { url }),
+}
+
+/** Who SSH logs in as when no user is set: the owner of the home folder, as the Rust side does. */
+export function userFromHome(home: string | undefined): string | null {
+  const name = home?.replace(/\/+$/, '').split('/').pop()
+  return name && /^[A-Za-z0-9_][A-Za-z0-9._-]{0,31}$/.test(name) ? name : null
 }
 
 /** `tmux attach` for a window, as the server spells it. */

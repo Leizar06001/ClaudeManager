@@ -9,6 +9,7 @@ export interface FolderChoice {
   name: string | null
   trustFolder: boolean
   worktree: boolean
+  favorite: boolean
 }
 
 /** Pick a folder on the host, for a new session or a Remote Control server. */
@@ -35,6 +36,7 @@ export function FolderDialog({
   const [name, setName] = useState('')
   const [trustFolder, setTrustFolder] = useState(true)
   const [worktree, setWorktree] = useState(false)
+  const [favorite, setFavorite] = useState(false)
   const listing = useQuery({
     queryKey: ['dirs', host.id, path],
     queryFn: () => api.dirsList(host.id, path),
@@ -75,6 +77,12 @@ export function FolderDialog({
           Chaque session dans son propre git worktree
         </label>
       )}
+      {!forServer && (
+        <label className="check">
+          <input type="checkbox" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} />
+          Ajouter ce dossier aux favoris (une session en un clic, depuis la barre latérale)
+        </label>
+      )}
       <ErrorText error={error} />
       <div className="actions">
         <button type="button" className="ghost" onClick={onClose}>
@@ -85,7 +93,7 @@ export function FolderDialog({
           className="primary"
           disabled={!data || busy}
           onClick={() =>
-            data && onSubmit({ folder: data.path, name: name.trim() || null, trustFolder, worktree })
+            data && onSubmit({ folder: data.path, name: name.trim() || null, trustFolder, worktree, favorite })
           }
         >
           {busy ? '…' : `${submitLabel} ici`}

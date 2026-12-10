@@ -1,13 +1,39 @@
 import { useQuery } from '@tanstack/react-query'
+import { AppWindow, Archive, CircleStop, Eye, Globe, Pencil, Play, RotateCw, SquareTerminal } from 'lucide-react'
 import { useState } from 'react'
 
-import { api, errorMessage, type LaunchResult, type RemoteHost, type RemoteSession } from '../api'
+import { api, errorMessage, type LaunchResult, type RemoteHost, type RemoteSession, tmuxAttach } from '../api'
 import type { OpenWindow } from './AccountView'
+import { useContextMenu } from './ContextMenu'
+import { IconButton } from './IconButton'
 import { FolderDialog } from './FolderDialog'
 import { Badge, ErrorText, formatBytes, shortPath, timeAgo, useAction } from './ui'
+import { useFavorites } from '../favorites'
+import { useRefreshInterval, useSettings } from '../settings'
 
 export function sessionTitle(session: RemoteSession): string {
   return session.title ?? session.lastPrompt ?? session.id.slice(0, 8)
+}
+
+/**
+ * What a click on a session does, from the settings: its window in the app,
+ * or ssh. A window the server didn't open (started by hand) can only be
+ * reached by ssh, so that's what it gets.
+ */
+export function clickAction(
+  session: RemoteSession,
+  serverTmux: string | undefined,
+  setting: 'window' | 'ssh' | 'none',
+): 'window' | 'ssh' | null {
+  if (setting === 'none' || !session.window) return null
+  const own = serverTmux !== undefined && session.window.session === serverTmux
+  return setting === 'window' && own ? 'window' : 'ssh'
+}
+
+/** A click that should open the session: not on a button, not ending a text selection. */
+export function isRowClick(event: React.MouseEvent): boolean {
+  const target = event.target as Element
+  return !target.closest('button, a, input, select, textarea') && !window.getSelection()?.toString()
 }
 
 export function SessionsPanel({
@@ -20,16 +46,19 @@ export function SessionsPanel({
   onOpenWindow: (window: OpenWindow) => void
 }) {
   const ids = { hostId: host.id, account }
+  const refresh = useRefreshInterval()
   const sessions = useQuery({
     queryKey: ['sessions', host.id, account],
     queryFn: () => api.sessionsList(ids),
-    refetchInterval: 5_000,
+    refetchInterval: refresh,
   })
   const info = useQuery({ queryKey: ['info', host.id], queryFn: () => api.hostInfo(host.id) })
   const [creating, setCreating] = useState(false)
+  const favorites = useFavorites()
   const [showStopped, setShowStopped] = useState(false)
   const action = useAction()
   const home = info.data?.home
+  const serverTmux = info.data?.tmux?.session
 
   /** A launch that stopped at a question opens its window, so someone can answer it. */
   function afterLaunch(result: LaunchResult | undefined, title: string) {
@@ -57,7 +86,7 @@ export function SessionsPanel({
         </h3>
         <div className="actions">
           {toUpdate.length > 0 && (
-            <button type="button" className="warn" onClick={restartAll} disabled={action.busy !== null}>
+            <button type="button" className="tone-restart" onClick={restartAll} disabled={action.busy !== null}>
               Tout redémarrer · {toUpdate.length} à mettre à jour
             </button>
           )}
@@ -71,11 +100,11 @@ export function SessionsPanel({
       <table className="table">
         <tbody>
           {running.map((session) => (
-            <SessionRow key={session.id} session={session} home={home} ids={ids} action={action} onOpenWindow={onOpenWindow} afterLaunch={afterLaunch} />
+            <SessionRow key={session.id} session={session} home={home} serverTmux={serverTmux} ids={ids} action={action} onOpenWindow={onOpenWindow} afterLaunch={afterLaunch} />
           ))}
           {showStopped &&
             stopped.map((session) => (
-              <SessionRow key={session.id} session={session} home={home} ids={ids} action={action} onOpenWindow={onOpenWindow} afterLaunch={afterLaunch} />
+              <SessionRow key={session.id} session={session} home={home} serverTmux={serverTmux} ids={ids} action={action} onOpenWindow={onOpenWindow} afterLaunch={afterLaunch} />
             ))}
         </tbody>
       </table>
@@ -99,6 +128,14 @@ export function SessionsPanel({
               api.sessionNew({ ...ids, request: { cwd: choice.folder, name: choice.name, trustFolder: choice.trustFolder } }),
             )
             if (result) {
+              if (choice.favorite)
+                void favorites.add({
+                  name: choice.name ?? choice.folder.split('/').filter(Boolean).pop() ?? choice.folder,
+                  hostId: host.id,
+                  account,
+                  cwd: choice.folder,
+                  trustFolder: choice.trustFolder,
+                })
               setCreating(false)
               afterLaunch(result, choice.name ?? 'Nouvelle session')
             }
@@ -112,6 +149,7 @@ export function SessionsPanel({
 function SessionRow({
   session,
   home,
+  serverTmux,
   ids,
   action,
   onOpenWindow,
@@ -119,6 +157,8 @@ function SessionRow({
 }: {
   session: RemoteSession
   home: string | undefined
+  /** The tmux session the server opens its windows in: only those show in the app. */
+  serverTmux: string | undefined
   ids: { hostId: string; account: string }
   action: ReturnType<typeof useAction>
   onOpenWindow: (window: OpenWindow) => void
@@ -127,6 +167,25 @@ function SessionRow({
   const title = sessionTitle(session)
   const s = { ...ids, sessionId: session.id }
   const busy = action.busy !== null
+  // Running in a tmux the server didn't open (started by hand): the server
+  // won't show or type into it, only ssh can reach it.
+  const ownWindow = session.window && serverTmux !== undefined && session.window.session === serverTmux
+  const foreignWindow = session.window && serverTmux !== undefined && !ownWindow
+
+  const menu = useContextMenu()
+  const bridge = session.bridgeSessionId
+  const favorites = useFavorites()
+  const onClick = clickAction(session, serverTmux, useSettings().settings.sessionClick)
+
+  const openWeb = () => bridge && api.openInClaude(bridge, false)
+  const openApp = () => bridge && api.openInClaude(bridge, true)
+  const showWindow = () => session.window && onOpenWindow({ window: session.window, title })
+  const ssh = () => session.window && action.run('ssh', () => api.openTerminal(ids.hostId, tmuxAttach(session.window!)))
+  const restart = async () =>
+    afterLaunch(await action.run('restart', () => api.sessionRestart({ ...s, trustFolder: false })), title)
+  const resume = async () =>
+    afterLaunch(await action.run('resume', () => api.sessionResume({ ...s, trustFolder: false })), title)
+  const stop = () => action.run('stop', () => api.sessionStop(s))
 
   async function rename() {
     const name = window.prompt('Nom de la session', session.title ?? '')
@@ -138,8 +197,46 @@ function SessionRow({
       await action.run('archive', () => api.sessionArchive(s))
   }
 
+  function onContextMenu(event: React.MouseEvent) {
+    menu.open(event, [
+      menu.copySelection(),
+      'separator',
+      bridge ? { label: 'Ouvrir sur claude.ai', onClick: openWeb } : null,
+      bridge ? { label: "Ouvrir dans l'app Claude", onClick: openApp } : null,
+      ownWindow ? { label: 'Afficher la fenêtre', onClick: showWindow } : null,
+      session.window ? { label: 'Ouvrir en SSH', onClick: ssh } : null,
+      'separator',
+      session.running && !session.served ? { label: 'Redémarrer', onClick: restart, disabled: busy } : null,
+      session.running ? { label: 'Arrêter', onClick: stop, disabled: busy } : null,
+      !session.running ? { label: 'Reprendre', onClick: resume, disabled: busy } : null,
+      { label: 'Renommer…', onClick: rename, disabled: busy },
+      !session.running ? { label: 'Archiver…', onClick: archive, disabled: busy } : null,
+      'separator',
+      session.cwd && !favorites.isFavorite(ids.hostId, ids.account, session.cwd)
+        ? {
+            label: 'Ajouter aux favoris',
+            onClick: () =>
+              void favorites.add({ name: title, hostId: ids.hostId, account: ids.account, cwd: session.cwd!, trustFolder: true }),
+          }
+        : null,
+      'separator',
+      menu.copy('Copier le dossier', session.cwd),
+      menu.copy("Copier l'ID de session", session.id),
+      bridge ? menu.copy('Copier le lien claude.ai', `https://claude.ai/code/${bridge}`) : null,
+    ])
+  }
+
   return (
-    <tr>
+    <tr
+      onContextMenu={onContextMenu}
+      className={onClick ? 'clickable' : undefined}
+      title={onClick === 'window' ? 'Clic : afficher la fenêtre' : onClick === 'ssh' ? 'Clic : ouvrir en SSH' : undefined}
+      onClick={(event) => {
+        if (!isRowClick(event)) return
+        if (onClick === 'window') showWindow()
+        else if (onClick === 'ssh') void ssh()
+      }}
+    >
       <td className="grow">
         <div className="title-line">
           <strong>{title}</strong>
@@ -151,6 +248,8 @@ function SessionRow({
             <Badge tone="warn">màj {session.installedVersion ?? ''} à redémarrer</Badge>
           )}
           {session.served && <Badge>servie par un serveur RC</Badge>}
+          {session.running && !session.window && <Badge>lancée hors de tmux</Badge>}
+          {foreignWindow && <Badge>lancée à la main (tmux « {session.window!.session} »)</Badge>}
         </div>
         <div className="small muted">
           {shortPath(session.cwd, home)} · {timeAgo(session.updatedAt)} · {formatBytes(session.sizeBytes)}
@@ -158,54 +257,39 @@ function SessionRow({
         </div>
       </td>
       <td className="actions nowrap">
-        {session.bridgeSessionId && (
+        {bridge && (
           <>
-            <button type="button" onClick={() => api.openInClaude(session.bridgeSessionId!, false)} title="Ouvrir sur claude.ai">
-              claude.ai
-            </button>
-            <button type="button" onClick={() => api.openInClaude(session.bridgeSessionId!, true)} title="Ouvrir dans l'app Claude">
-              App
-            </button>
+            <IconButton icon={Globe} tone="claude" label="Ouvrir sur claude.ai" onClick={openWeb} />
+            <IconButton icon={AppWindow} tone="claude" label="Ouvrir dans l'app Claude" onClick={openApp} />
           </>
         )}
+        {ownWindow && <IconButton icon={Eye} tone="window" label="Fenêtre : voir l'écran et taper dedans, ici" onClick={showWindow} />}
         {session.window && (
-          <button type="button" onClick={() => onOpenWindow({ window: session.window!, title })}>
-            Fenêtre
-          </button>
+          <IconButton
+            icon={SquareTerminal}
+            tone="window"
+            label={
+              foreignWindow
+                ? "SSH : lancée à la main, le serveur n'affiche pas sa fenêtre. Redémarre-la depuis l'app pour la voir ici."
+                : 'SSH : ouvrir la fenêtre dans un terminal'
+            }
+            onClick={ssh}
+          />
         )}
         {session.running ? (
           <>
             {!session.served && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => afterLaunch(await action.run('restart', () => api.sessionRestart({ ...s, trustFolder: false })), title)}
-              >
-                Redémarrer
-              </button>
+              <IconButton icon={RotateCw} tone="restart" label="Redémarrer (même conversation, dernière version de Claude Code)" disabled={busy} onClick={restart} />
             )}
-            <button type="button" disabled={busy} onClick={() => action.run('stop', () => api.sessionStop(s))}>
-              Arrêter
-            </button>
+            <IconButton icon={CircleStop} tone="stop" label="Arrêter" disabled={busy} onClick={stop} />
           </>
         ) : (
           <>
-            <button
-              type="button"
-              className="primary"
-              disabled={busy}
-              onClick={async () => afterLaunch(await action.run('resume', () => api.sessionResume({ ...s, trustFolder: false })), title)}
-            >
-              Reprendre
-            </button>
-            <button type="button" disabled={busy} onClick={archive}>
-              Archiver
-            </button>
+            <IconButton icon={Play} tone="go" label="Reprendre" disabled={busy} onClick={resume} />
+            <IconButton icon={Archive} label="Archiver" disabled={busy} onClick={archive} />
           </>
         )}
-        <button type="button" className="ghost" disabled={busy} onClick={rename} title="Renommer">
-          ✎
-        </button>
+        <IconButton icon={Pencil} label="Renommer" disabled={busy} onClick={rename} />
       </td>
     </tr>
   )

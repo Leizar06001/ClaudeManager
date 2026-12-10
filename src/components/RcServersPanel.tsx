@@ -1,10 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
+import { CircleStop, Eye, Globe, SquareTerminal } from 'lucide-react'
 import { useState } from 'react'
 
-import { api, errorMessage, type RemoteHost } from '../api'
+import { api, errorMessage, type RemoteHost, tmuxAttach } from '../api'
 import type { OpenWindow } from './AccountView'
+import { useContextMenu } from './ContextMenu'
+import { IconButton } from './IconButton'
 import { FolderDialog } from './FolderDialog'
 import { Badge, ErrorText, shortPath, useAction } from './ui'
+import { useRefreshInterval } from '../settings'
 
 /** `claude remote-control` servers: they let the Claude apps start new sessions in a folder. */
 export function RcServersPanel({
@@ -17,14 +21,16 @@ export function RcServersPanel({
   onOpenWindow: (window: OpenWindow) => void
 }) {
   const ids = { hostId: host.id, account }
+  const refresh = useRefreshInterval()
   const servers = useQuery({
     queryKey: ['rc', host.id, account],
     queryFn: () => api.rcServersList(ids),
-    refetchInterval: 5_000,
+    refetchInterval: refresh,
   })
   const info = useQuery({ queryKey: ['info', host.id], queryFn: () => api.hostInfo(host.id) })
   const [starting, setStarting] = useState(false)
   const action = useAction()
+  const menu = useContextMenu()
 
   return (
     <section className="card">
@@ -43,8 +49,25 @@ export function RcServersPanel({
         <tbody>
           {servers.data?.map((server) => {
             const title = server.name ?? shortPath(server.folder, info.data?.home)
+            const stop = () =>
+              window.confirm(`Arrêter le serveur de ${title} ? Ses sessions passent hors ligne.`) &&
+              action.run('stop', () => api.rcServerStop({ ...ids, pid: server.pid }))
             return (
-              <tr key={server.pid}>
+              <tr
+                key={server.pid}
+                onContextMenu={(event) =>
+                  menu.open(event, [
+                    menu.copySelection(),
+                    'separator',
+                    server.environmentUrl ? { label: 'Ouvrir sur claude.ai', onClick: () => api.openClaudeUrl(server.environmentUrl!) } : null,
+                    server.window ? { label: 'Afficher la fenêtre', onClick: () => onOpenWindow({ window: server.window!, title }) } : null,
+                    { label: 'Arrêter…', onClick: stop, danger: true, disabled: action.busy !== null },
+                    'separator',
+                    menu.copy('Copier le dossier', server.folder),
+                    menu.copy('Copier le lien claude.ai', server.environmentUrl),
+                  ])
+                }
+              >
                 <td className="grow">
                   <div className="title-line">
                     <strong>{title}</strong>
@@ -60,25 +83,20 @@ export function RcServersPanel({
                 </td>
                 <td className="actions nowrap">
                   {server.environmentUrl && (
-                    <button type="button" onClick={() => api.openClaudeUrl(server.environmentUrl!)}>
-                      claude.ai
-                    </button>
+                    <IconButton icon={Globe} tone="claude" label="Ouvrir sur claude.ai" onClick={() => api.openClaudeUrl(server.environmentUrl!)} />
                   )}
                   {server.window && (
-                    <button type="button" onClick={() => onOpenWindow({ window: server.window!, title })}>
-                      Fenêtre
-                    </button>
+                    <IconButton icon={Eye} tone="window" label="Fenêtre : voir l'écran et taper dedans" onClick={() => onOpenWindow({ window: server.window!, title })} />
                   )}
-                  <button
-                    type="button"
-                    disabled={action.busy !== null}
-                    onClick={() =>
-                      window.confirm(`Arrêter le serveur de ${title} ? Ses sessions passent hors ligne.`) &&
-                      action.run('stop', () => api.rcServerStop({ ...ids, pid: server.pid }))
-                    }
-                  >
-                    Arrêter
-                  </button>
+                  {server.window && (
+                    <IconButton
+                      icon={SquareTerminal}
+                      tone="window"
+                      label="SSH : ouvrir la fenêtre dans un terminal"
+                      onClick={() => action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(server.window!)))}
+                    />
+                  )}
+                  <IconButton icon={CircleStop} tone="stop" label="Arrêter le serveur" disabled={action.busy !== null} onClick={stop} />
                 </td>
               </tr>
             )

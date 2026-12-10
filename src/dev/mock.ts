@@ -1,0 +1,319 @@
+// Fake hosts for looking at the UI in a plain browser (`npm run dev`, then
+// http://localhost:1420/?mock). Loaded only in dev: never part of a build.
+
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
+
+import type { RcServer, RemoteAccount, RemoteHost, RemoteSession, WindowScreen } from '../api'
+
+const now = Date.now()
+const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString()
+
+const hosts: RemoteHost[] = [
+  {
+    id: 'h1',
+    label: 'Atelier',
+    hostname: 'atelier',
+    addresses: ['100.101.102.103:7443', 'atelier:7443'],
+    fingerprint: 'ab'.repeat(32),
+    clientId: 'c1',
+    pairedAt: ago(600),
+    lastGoodAddress: '100.101.102.103:7443',
+    profiles: { default: { color: '#d97706' }, work: { color: '#2563eb' } },
+    sshUser: null,
+    sshKey: null,
+  },
+  {
+    id: 'h2',
+    label: 'vps-ovh',
+    hostname: 'vps-ovh',
+    addresses: ['100.64.0.9:7443'],
+    fingerprint: 'cd'.repeat(32),
+    clientId: 'c2',
+    pairedAt: ago(9000),
+    lastGoodAddress: null,
+    profiles: {},
+    sshUser: 'ubuntu',
+    sshKey: null,
+  },
+]
+
+const accounts: Record<string, RemoteAccount[]> = {
+  h1: [
+    {
+      name: 'default',
+      isDefault: true,
+      configDir: '/home/alex/.claude',
+      account: { email: 'perso@example.com', name: 'Alex', organization: null, plan: 'Max' },
+      signedIn: true,
+      signedInUntil: ago(-60 * 24 * 20),
+      sessions: 5,
+      runningSessions: 3,
+      pendingResume: 0,
+      linked: false,
+    },
+    {
+      name: 'work',
+      isDefault: false,
+      configDir: '/home/alex/.claude-accounts/work',
+      account: null,
+      signedIn: false,
+      signedInUntil: null,
+      sessions: 0,
+      runningSessions: 0,
+      pendingResume: 0,
+      linked: false,
+    },
+  ],
+}
+
+function session(partial: Partial<RemoteSession> & { id: string }): RemoteSession {
+  return {
+    cwd: '/home/alex/projets/claude-manager',
+    title: null,
+    named: false,
+    lastPrompt: null,
+    updatedAt: ago(3),
+    sizeBytes: 420_000,
+    running: false,
+    window: null,
+    remoteControl: false,
+    bridgeSessionId: null,
+    waiting: false,
+    remoteControlConnecting: false,
+    empty: false,
+    claudeVersion: null,
+    updatePending: false,
+    installedVersion: null,
+    served: false,
+    ...partial,
+  }
+}
+
+const sessions: Record<string, RemoteSession[]> = {
+  'h1/default': [
+    session({
+      id: '1a2b3c4d-0000-4000-8000-000000000001',
+      title: 'Plan.md listing',
+      running: true,
+      window: { session: 'main', windowId: '@0', paneId: '%0' },
+      remoteControl: true,
+      bridgeSessionId: 'session_01ABCDEF',
+      claudeVersion: '2.1.320',
+    }),
+    session({
+      id: '1a2b3c4d-0000-4000-8000-000000000002',
+      title: 'Refactor du parser',
+      cwd: '/home/alex/projets/parser',
+      running: true,
+      window: { session: 'ai', windowId: '@3', paneId: '%5' },
+      remoteControl: true,
+      bridgeSessionId: 'session_01GHIJKL',
+      claudeVersion: '2.1.318',
+      updatePending: true,
+      installedVersion: '2.1.320',
+      updatedAt: ago(12),
+    }),
+    session({
+      id: '1a2b3c4d-0000-4000-8000-000000000003',
+      title: 'Nouveau dossier',
+      cwd: '/home/alex/projets/site',
+      running: true,
+      window: { session: 'ai', windowId: '@4', paneId: '%6' },
+      waiting: true,
+      claudeVersion: '2.1.320',
+      updatedAt: ago(1),
+    }),
+    session({
+      id: '1a2b3c4d-0000-4000-8000-000000000004',
+      title: 'Migration base de données',
+      cwd: '/home/alex/projets/api',
+      updatedAt: ago(60 * 26),
+      sizeBytes: 3_400_000,
+    }),
+  ],
+}
+
+const rcServers: Record<string, RcServer[]> = {
+  'h1/default': [
+    {
+      pid: 4242,
+      folder: '/home/alex/projets/claude-manager',
+      name: 'claude-manager',
+      spawn: 'same-dir',
+      sessions: 2,
+      window: { session: 'ai', windowId: '@2', paneId: '%3' },
+      environmentUrl: 'https://claude.ai/code?environment=env_01XYZ',
+      attention: null,
+      claudeVersion: '2.1.320',
+      updatePending: false,
+      installedVersion: null,
+    },
+  ],
+}
+
+/** A Claude Code screen bigger than the dialog: 160 × 48, prompt at the bottom. */
+function claudeScreen(): WindowScreen {
+  const width = 160
+  const height = 48
+  const lines: string[] = []
+  lines.push('╭─── Claude Code v2.1.320 ' + '─'.repeat(width - 28) + '╮')
+  lines.push('│' + '  Welcome back Alex!'.padEnd(width - 2) + '│')
+  lines.push('╰' + '─'.repeat(width - 2) + '╯')
+  lines.push('')
+  for (let i = 1; i <= 30; i++) {
+    lines.push(`● Ligne ${String(i).padStart(2, '0')} de l'historique — `.padEnd(60, '·') + ` fichier src/module_${i}.rs modifié`)
+  }
+  lines.push('')
+  lines.push('● TOUT EN BAS : voici la dernière réponse de Claude, juste au-dessus du prompt.')
+  lines.push('')
+  lines.push('─'.repeat(width))
+  lines.push('> █')
+  lines.push('─'.repeat(width))
+  lines.push('  ⏵⏵ accept edits on (shift+tab to cycle)' + ' '.repeat(width - 70) + 'Remote Control: connected')
+  return { text: lines.join('\n'), width, height, sessionId: null, remoteControl: true }
+}
+
+const windowsGone = new Set(['@0'])
+
+const claudeSettings: Record<string, { model: string | null; efforts: Record<string, string> }> = {
+  default: { model: 'claude-opus-5-5', efforts: { 'claude-opus-5-5': 'xhigh' } },
+  work: { model: null, efforts: {} },
+}
+
+let settings = { theme: 'system', refreshSeconds: 5, autoUpdate: true, defaultSshKey: null, sshAcceptNewHostKeys: true, sessionClick: 'window', notify: true, favorites: [{ id: 'f1', name: 'Parser', hostId: 'h1', account: 'default', cwd: '/home/alex/projets/parser', trustFolder: true }], defaultModel: null, defaultEffort: null }
+
+function reply(cmd: string, args: Record<string, unknown>): unknown {
+  const key = `${args.hostId}/${args.account}`
+  switch (cmd) {
+    case 'hosts_list':
+      return hosts
+    case 'host_info':
+      return {
+        hostname: 'atelier',
+        home: '/home/alex',
+        serverVersion: '0.11.0',
+        apiVersion: 1,
+        tmux: { version: '3.4', session: 'ai' },
+        claude: { path: '/home/alex/.local/bin/claude', version: '2.1.320' },
+        accountsBase: '/home/alex/.claude-accounts',
+        includesDefault: true,
+        settings: { remoteControlSuffix: null },
+      }
+    case 'accounts_list':
+      if (args.hostId === 'h2') throw { kind: 'Remote', code: 'offline', message: "vps-ovh can't be reached." }
+      return accounts[args.hostId as string] ?? []
+    case 'sessions_list':
+      return sessions[key] ?? []
+    case 'rc_servers_list':
+      return rcServers[key] ?? []
+    case 'archived_list':
+      return [
+        { id: '9f9f9f9f-0000-4000-8000-000000000009', archive: '20261201-101500-archived', stamp: '20261201-101500', title: 'Vieux test', cwd: '/home/alex/tmp', sizeBytes: 81_000 },
+      ]
+    case 'dirs_list':
+      return {
+        path: (args.path as string) ?? '/home/alex',
+        parent: args.path ? '/home/alex' : null,
+        home: '/home/alex',
+        entries: ['projets', 'documents', 'scripts'].map((name) => ({ name, path: `/home/alex/${name}` })),
+        truncated: false,
+      }
+    case 'window_screen':
+    case 'window_keys':
+      if (windowsGone.has(args.windowId as string))
+        throw { kind: 'Remote', code: 'window_gone', message: 'That window has closed.' }
+      return claudeScreen()
+    case 'host_set_ssh_user': {
+      const host = hosts.find((candidate) => candidate.id === args.hostId)!
+      host.sshUser = (args.user as string | null) ?? null
+      return host
+    }
+    case 'ssh_keys_list':
+      return [
+        { path: 'C:\\Users\\Alex\\.ssh\\id_ed25519', kind: 'ssh-ed25519', comment: 'alex@PC' },
+        { path: 'C:\\Users\\Alex\\.ssh\\id_rsa', kind: 'ssh-rsa', comment: '' },
+      ]
+    case 'ssh_probe':
+      return args.hostId === 'h1' ? { status: 'asksPassword' } : { status: 'unreachable', detail: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+    case 'host_usage': {
+      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'usage', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      const hours: [string, string, number, number, number, number, number][] = []
+      const now = Date.now()
+      for (let h = 0; h < (args.days as number) * 24; h += 1) {
+        const at = new Date(now - h * 3_600_000)
+        const busy = at.getUTCHours() >= 8 && at.getUTCHours() <= 20 && (at.getUTCDay() + 1) % 7 > 1
+        if (!busy || h % 3 === 1) continue
+        const k = 1 + ((h * 7919) % 13) / 6
+        hours.push([at.toISOString().slice(0, 13), 'claude-opus-5-5', Math.round(4e3 * k), Math.round(22e3 * k), Math.round(90e3 * k), Math.round(1.8e6 * k), Math.round(30 * k)])
+        if (h % 4 === 0) hours.push([at.toISOString().slice(0, 13), 'claude-haiku-5-5', Math.round(2e3 * k), Math.round(4e3 * k), Math.round(10e3 * k), Math.round(1e5 * k), Math.round(8 * k)])
+      }
+      const work = hours.filter((_, i) => i % 5 === 0).map(([a, b, ...n]) => [a, b, ...n.map((x) => Math.round(x / 3))])
+      return {
+        accounts: {
+          default: {
+            hours,
+            sessions: [
+              ['3f2a9c1e-aaaa', '/home/alex/projets/parser', new Date(now - 7e5).toISOString(), 2e5, 9e5, 4e6, 8e7, 900],
+              ['7b1d22aa-bbbb', '/home/alex/projets/claude-manager', new Date(now - 2e5).toISOString(), 1e5, 5e5, 2e6, 4e7, 500],
+            ],
+          },
+          work: { hours: work, sessions: [['c0ffee00-cccc', '/home/alex/projets/site', new Date(now - 9e6).toISOString(), 3e4, 1e5, 6e5, 9e6, 120]] },
+        },
+        errors: [],
+      }
+    }
+    case 'claude_settings_get':
+      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      return claudeSettings
+    case 'claude_settings_set': {
+      const names = (args.accounts as string[] | null) ?? Object.keys(claudeSettings)
+      for (const name of names) {
+        const efforts = { ...claudeSettings[name].efforts }
+        for (const id of args.effortModels as string[]) {
+          if (args.effort) efforts[id] = args.effort as string
+          else delete efforts[id]
+        }
+        claudeSettings[name] = { model: (args.model as string | null) ?? null, efforts }
+      }
+      return Object.fromEntries(names.map((name) => [name, claudeSettings[name]]))
+    }
+    case 'host_limits': {
+      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+      return {
+        default: {
+          plan: 'max',
+          limits: {
+            five_hour: { utilization: 63, resetsAt: at(1.7) },
+            seven_day: { utilization: 41, resetsAt: at(80) },
+            seven_day_opus: { utilization: 88, resetsAt: at(80) },
+            seven_day_sonnet: { utilization: 0, resetsAt: null },
+          },
+          extra: null,
+        },
+        work: { error: 'signedOut' },
+      }
+    }
+    case 'host_health':
+      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      return { diskTotal: 512e9, diskFree: 61e9, memTotal: 32e9, memAvailable: 9e9, load1: 2.4, load5: 1.9, cpus: 8, uptimeSeconds: 864000 }
+    case 'settings_get':
+    case 'settings_set':
+      settings = { ...settings, ...((args.settings as object) ?? {}) }
+      return settings
+    case 'plugin:app|version':
+      return '0.1.1'
+    case 'plugin:updater|check':
+      return null
+    case 'plugin:clipboard-manager|read_text':
+      return 'texte du presse-papiers'
+    default:
+      return null
+  }
+}
+
+export function install() {
+  mockWindows('main')
+  mockIPC((cmd, args) => reply(cmd, (args ?? {}) as Record<string, unknown>))
+  console.info('Claude Manager: données simulées (?mock)')
+}

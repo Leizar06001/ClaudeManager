@@ -1,12 +1,18 @@
 mod commands;
+mod claude_config;
 mod error;
 mod paths;
 mod remote;
+mod settings;
+mod ssh;
+mod usage;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
@@ -15,6 +21,7 @@ pub fn run() {
             commands::host_pair,
             commands::host_rename,
             commands::host_remove,
+            commands::host_set_ssh_user,
             commands::host_info,
             commands::host_set_settings,
             commands::dirs_list,
@@ -43,6 +50,20 @@ pub fn run() {
             commands::window_screen,
             commands::window_keys,
             commands::open_terminal,
+            commands::ssh_keys_list,
+            commands::ssh_key_generate,
+            commands::host_set_ssh_key,
+            commands::ssh_probe,
+            commands::ssh_install_key,
+            commands::settings_get,
+            commands::settings_set,
+            commands::open_data_folder,
+            commands::open_project_page,
+            commands::host_usage,
+            commands::host_limits,
+            commands::host_health,
+            commands::claude_settings_get,
+            commands::claude_settings_set,
             commands::open_in_claude,
             commands::open_claude_url,
         ])

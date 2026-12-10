@@ -86,11 +86,13 @@ pub async fn pair(
         client_id: String::new(),
         paired_at: chrono::Utc::now().to_rfc3339(),
         last_good_address: None,
-        // Pairing again keeps how its profiles look.
+        // Pairing again keeps how its profiles look, and its ssh user.
         profiles: existing
             .as_ref()
             .map(|host| host.profiles.clone())
             .unwrap_or_default(),
+        ssh_user: existing.as_ref().and_then(|host| host.ssh_user.clone()),
+        ssh_key: existing.as_ref().and_then(|host| host.ssh_key.clone()),
     };
     let Answer {
         value: paired,
@@ -152,6 +154,36 @@ pub fn rename(list: &HostList, host_id: &str, label: &str) -> AppResult<RemoteHo
         ));
     }
     list.update(host_id, |host| host.label = label.to_owned())
+}
+
+/// Set (or, with `None` or blank, clear) the user "Open in SSH" logs in as.
+pub fn set_ssh_user(list: &HostList, host_id: &str, user: Option<&str>) -> AppResult<RemoteHost> {
+    let user = user.map(str::trim).filter(|user| !user.is_empty());
+    if let Some(user) = user {
+        if !ssh_user_ok(user) {
+            return Err(AppError::Validation(format!(
+                "{user:?} isn't a Linux user name (letters, digits, . _ -)"
+            )));
+        }
+    }
+    list.update(host_id, |host| host.ssh_user = user.map(str::to_owned))
+}
+
+/// The user whose home `home` is: its last folder (`/home/alex` → `alex`,
+/// `/root` → `root`), when that is a plain user name.
+pub fn user_from_home(home: &str) -> Option<String> {
+    let name = home.trim_end_matches('/').rsplit('/').next()?;
+    ssh_user_ok(name).then(|| name.to_owned())
+}
+
+/// A Linux user name: also what keeps it safe to write on a command line.
+pub fn ssh_user_ok(user: &str) -> bool {
+    !user.is_empty()
+        && user.len() <= 32
+        && !user.starts_with(['-', '.'])
+        && user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
 }
 
 fn connect(
@@ -769,19 +801,19 @@ pub fn terminal_attach_args(host: &RemoteHost, attach: &str) -> AppResult<Vec<St
         }
         _ => false,
     };
-    if !hostname_ok || !attach_ok || !socket.is_none_or(plain) {
+    let user_ok = host.ssh_user.as_deref().is_none_or(ssh_user_ok);
+    if !hostname_ok || !attach_ok || !socket.is_none_or(plain) || !user_ok {
         return Err(AppError::Validation(
             "That isn't a tmux window to open in a terminal.".into(),
         ));
     }
     // ssh joins the words after the host and hands them to the remote shell,
     // which reads `\;` as tmux's `;`.
-    Ok(vec![
-        "-t".into(),
-        "--".into(),
-        host.hostname.clone(),
-        attach.to_owned(),
-    ])
+    let target = match &host.ssh_user {
+        Some(user) => format!("{user}@{}", host.hostname),
+        None => host.hostname.clone(),
+    };
+    Ok(vec!["-t".into(), "--".into(), target, attach.to_owned()])
 }
 
 /// A tmux window id: `@` and digits.

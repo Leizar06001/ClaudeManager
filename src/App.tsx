@@ -1,25 +1,57 @@
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 
 import { api } from './api'
-import { AccountView } from './components/AccountView'
+import { AccountView, type OpenWindow } from './components/AccountView'
+import { CommandPalette } from './components/CommandPalette'
 import { HostView } from './components/HostView'
 import { Overview } from './components/Overview'
 import { PairDialog } from './components/PairDialog'
+import { SettingsView } from './components/SettingsView'
 import { Sidebar } from './components/Sidebar'
+import { UsageView } from './components/UsageView'
+import { useTheme } from './settings'
+import { useSessionWatcher } from './watcher'
 
 export type Selection =
   | { kind: 'overview' }
+  | { kind: 'settings' }
+  | { kind: 'usage' }
   | { kind: 'host'; hostId: string }
-  | { kind: 'account'; hostId: string; account: string }
+  | { kind: 'account'; hostId: string; account: string; open?: OpenWindow }
 
 export function App() {
   const [selection, setSelection] = useState<Selection>({ kind: 'overview' })
   const [pairing, setPairing] = useState(false)
   const hosts = useQuery({ queryKey: ['hosts'], queryFn: api.hostsList })
 
+  const [palette, setPalette] = useState(false)
+  const queryClient = useQueryClient()
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const mod = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+      let done = true
+      if (mod && key === 'k') setPalette((open) => !open)
+      else if (mod && key === ',') setSelection({ kind: 'settings' })
+      else if (mod && key === '1') setSelection({ kind: 'overview' })
+      else if (mod && key === '2') setSelection({ kind: 'usage' })
+      else if (mod && key === 'n') setPairing(true)
+      else if (event.key === 'F5' || (mod && key === 'r')) void queryClient.invalidateQueries()
+      else done = false
+      if (done) event.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [queryClient])
+
+  useTheme()
+  useSessionWatcher(hosts.data ?? [])
   const host =
-    selection.kind !== 'overview' ? hosts.data?.find((candidate) => candidate.id === selection.hostId) : undefined
+    selection.kind === 'host' || selection.kind === 'account'
+      ? hosts.data?.find((candidate) => candidate.id === selection.hostId)
+      : undefined
 
   return (
     <div className="app">
@@ -31,6 +63,8 @@ export function App() {
       />
       <main className="main">
         {selection.kind === 'overview' && <Overview hosts={hosts.data ?? []} onPair={() => setPairing(true)} />}
+        {selection.kind === 'usage' && <UsageView hosts={hosts.data ?? []} />}
+        {selection.kind === 'settings' && <SettingsView hosts={hosts.data ?? []} />}
         {selection.kind === 'host' && host && (
           <HostView host={host} onRemoved={() => setSelection({ kind: 'overview' })} onSelect={setSelection} />
         )}
@@ -39,6 +73,7 @@ export function App() {
             key={`${host.id}/${selection.account}`}
             host={host}
             account={selection.account}
+            open={selection.open}
             onGone={(renamedTo) =>
               setSelection(
                 renamedTo
@@ -48,10 +83,18 @@ export function App() {
             }
           />
         )}
-        {selection.kind !== 'overview' && !host && hosts.isSuccess && (
+        {(selection.kind === 'host' || selection.kind === 'account') && !host && hosts.isSuccess && (
           <p className="muted pad">Cette machine n'existe plus.</p>
         )}
       </main>
+      {palette && (
+        <CommandPalette
+          hosts={hosts.data ?? []}
+          onSelect={setSelection}
+          onPair={() => setPairing(true)}
+          onClose={() => setPalette(false)}
+        />
+      )}
       {pairing && (
         <PairDialog
           onClose={() => setPairing(false)}

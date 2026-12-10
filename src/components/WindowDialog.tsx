@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { api, errorMessage, type RemoteHost, type TmuxWindow, type WindowKey, tmuxAttach } from '../api'
+import { useContextMenu } from './ContextMenu'
+import { TerminalView } from './TerminalView'
 import { ErrorText, Modal, useAction } from './ui'
 
 const KEYS: [string, string][] = [
@@ -36,6 +38,7 @@ export function WindowDialog({
   })
   const [text, setText] = useState('')
   const action = useAction()
+  const menu = useContextMenu()
 
   async function send(keys: WindowKey[]) {
     const after = await action.run('keys', () =>
@@ -44,12 +47,26 @@ export function WindowDialog({
     if (after) queryClient.setQueryData(key, after)
   }
 
+  /** Types the text, lines separated by Enter (the last one isn't sent). */
+  async function paste(pasted: string) {
+    const keys: WindowKey[] = []
+    pasted
+      .replace(/\r/g, '')
+      .split('\n')
+      .forEach((line, index) => {
+        if (index > 0) keys.push({ key: 'Enter' })
+        if (line) keys.push({ text: line })
+      })
+    while (keys.length && 'key' in keys[keys.length - 1]) keys.pop()
+    if (keys.length) await send(keys)
+  }
+
   async function terminal() {
     await action.run('terminal', () => api.openTerminal(host.id, tmuxAttach(window)))
   }
 
   return (
-    <Modal title={title} onClose={onClose} wide>
+    <Modal title={title} onClose={onClose} size="terminal">
       <div className="row small muted">
         <span>
           {host.label} · fenêtre {window.windowId}
@@ -60,8 +77,32 @@ export function WindowDialog({
           Ouvrir en SSH
         </button>
       </div>
-      {screen.isError && <p className="error">{errorMessage(screen.error)}</p>}
-      <pre className="terminal">{screen.data?.text ?? '…'}</pre>
+      {screen.isError && (
+        <p className="error">
+          {(screen.error as { code?: string }).code === 'window_gone'
+            ? "Cette fenêtre n'existe plus, ou n'a pas été ouverte par le serveur (session lancée à la main dans ton propre tmux). Le serveur n'affiche que ses propres fenêtres : redémarre la session depuis l'app pour la voir ici."
+            : errorMessage(screen.error)}
+        </p>
+      )}
+      <TerminalView
+        text={screen.data?.text ?? '…'}
+        columns={screen.data?.width ?? 80}
+        rows={screen.data?.height ?? 24}
+        onContextMenu={(event) =>
+          menu.open(event, [
+            menu.copySelection(),
+            {
+              label: 'Coller dans le terminal',
+              onClick: async () => paste(await menu.readClipboard()),
+            },
+            'separator',
+            { label: 'Entrée', onClick: () => send([{ key: 'Enter' }]) },
+            { label: 'Ctrl+C', onClick: () => send([{ key: 'C-c' }]) },
+            'separator',
+            { label: 'Ouvrir en SSH', onClick: terminal },
+          ])
+        }
+      />
       <form
         className="inline-form"
         onSubmit={(e) => {

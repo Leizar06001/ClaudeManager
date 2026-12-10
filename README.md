@@ -1,7 +1,7 @@
 # Claude Manager
 
-Une app Windows (Tauri 2 + React) pour piloter, depuis un seul endroit, les comptes et les
-sessions Claude Code de plusieurs machines Linux.
+Une app de bureau (Tauri 2 + React ; Windows aujourd'hui, Linux et macOS ensuite) pour piloter,
+depuis un seul endroit, les comptes et les sessions Claude Code de plusieurs machines Linux.
 
 Côté Linux, on utilise tel quel le serveur de
 [remote-control-cli-servers](https://github.com/marcusadolfsson/remote-control-cli-servers)
@@ -9,20 +9,32 @@ Côté Linux, on utilise tel quel le serveur de
 [remote-control-conductor](https://github.com/marcusadolfsson/remote-control-conductor), dont
 elle reprend la partie « machines distantes ».
 
-## Ce que fait la v1
+## Ce que fait l'app
 
 - **Machines** : appairage par code (avec vérification de l'empreinte du certificat), renommer,
-  retirer, infos (versions de Claude Code et tmux), suffixe Remote Control.
+  retirer, infos (versions de Claude Code et tmux), suffixe Remote Control, état (disque, mémoire,
+  charge).
 - **Comptes** : créer, renommer, supprimer, couleur ; se connecter (la page Claude s'ouvre dans ton
-  navigateur et tu recolles le code), se déconnecter, changer de compte en gardant les sessions.
+  navigateur et tu recolles le code), se déconnecter, changer de compte en gardant les sessions ;
+  modèle et effort des nouvelles sessions (comme `/model` et `/effort`).
 - **Sessions** : liste en direct, nouvelle session dans un dossier choisi sur la machine, reprendre,
   arrêter, redémarrer (et « tout redémarrer » après une mise à jour de Claude Code), renommer,
-  archiver ; ouvrir sur claude.ai ou dans l'app Claude.
-- **Fenêtre tmux** : voir l'écran d'une session et taper dedans (pour débloquer « Trust this
-  folder? »), ou l'ouvrir en SSH dans une console.
+  archiver ; ouvrir sur claude.ai ou dans l'app Claude. Un clic sur une session ouvre sa fenêtre
+  (ou SSH, au choix).
+- **Fenêtre tmux** : voir l'écran d'une session et taper dedans, ou l'ouvrir en SSH dans un terminal.
 - **Serveurs Remote Control** : démarrer dans un dossier, arrêter, ouvrir leur page claude.ai.
 - **Archives** : restaurer, supprimer.
 - **Vue Remote Control** : toutes les sessions connectées, sur toutes les machines, par compte.
+- **Usage** : limites du forfait de chaque compte (session de 5 h, semaine ; % utilisé et
+  réinitialisation, comme `/usage`), et tokens consommés par jour, compte et session.
+- **Favoris** : un dossier où démarrer une session en un clic.
+- **Notifications** quand une session attend une réponse, s'arrête ou perd Remote Control.
+- **Palette** <kbd>Ctrl</kbd>+<kbd>K</kbd> (<kbd>⌘</kbd>+<kbd>K</kbd> sur Mac) et raccourcis clavier.
+- **SSH** : utilisateur et clé par machine, création d'une clé et installation sur la machine (le
+  mot de passe n'est demandé qu'une fois).
+
+L'usage, les limites, l'état des machines et le modèle/effort passent par SSH (par clé) et
+demandent `python3` sur la machine : le serveur ne les fournit pas.
 
 Pas encore repris : le déplacement d'une session entre comptes (et la fusion des mémoires), le
 serveur MCP.
@@ -44,13 +56,9 @@ code.
 
 Le PC Windows doit aussi être sur le même Tailnet (Tailscale pour Windows).
 
-Pour **Ouvrir en SSH**, l'app lance `ssh <nom-de-la-machine>`. Si ton utilisateur Linux n'a pas
-le même nom que sous Windows, ajoute-le dans `C:\Users\<toi>\.ssh\config` :
-
-```
-Host ma-machine
-  User monuser
-```
+Pour SSH, l'utilisateur par défaut est le propriétaire du dossier personnel de la machine, et
+tout se règle dans l'app (page de la machine, carte **Accès SSH**) : utilisateur, clé, et
+**Installer la clé sur la machine** pour ne plus taper de mot de passe.
 
 ## Développer
 

@@ -1,13 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "La fenêtre principale : les commandes de l'app, la mise à jour et le redémarrage qui la suit.",
+  "description": "La fenêtre principale : les commandes de l'app, le presse-papiers (menu clic droit), la mise à jour et le redémarrage qui la suit.",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:default",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "clipboard-manager:allow-read-text",
+    "clipboard-manager:allow-write-text",
+    "notification:default"
   ]
 }

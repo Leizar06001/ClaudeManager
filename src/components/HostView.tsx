@@ -1,9 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { api, errorMessage, type RemoteHost } from '../api'
 import type { Selection } from '../App'
+import { HealthCard } from './HealthCard'
+import { describeClaudeSettings, useClaudeSettings } from './ModelPicker'
+import { SshCard } from './SshCard'
 import { Badge, ErrorText, useAction } from './ui'
+import { effortModels } from '../claudeModels'
+import { useRefreshInterval, useSettings } from '../settings'
 
 export function HostView({
   host,
@@ -15,14 +20,17 @@ export function HostView({
   onSelect: (selection: Selection) => void
 }) {
   const info = useQuery({ queryKey: ['info', host.id], queryFn: () => api.hostInfo(host.id) })
+  const claudeSettings = useClaudeSettings(host)
+  const { settings } = useSettings()
+  const queryClient = useQueryClient()
+  const accountsRefresh = useRefreshInterval(3)
   const accounts = useQuery({
     queryKey: ['accounts', host.id],
     queryFn: () => api.accountsList(host.id),
-    refetchInterval: 15_000,
+    refetchInterval: accountsRefresh,
   })
   const action = useAction()
   const [suffix, setSuffix] = useState<string | null>(null)
-
   async function rename() {
     const label = window.prompt('Nouveau nom de la machine', host.label)
     if (label) await action.run('rename', () => api.hostRename(host.id, label))
@@ -38,7 +46,21 @@ export function HostView({
     const name = window.prompt('Nom du nouveau compte (lettres, chiffres, - _ .)')
     if (!name) return
     const created = await action.run('create', () => api.accountCreate(host.id, name))
-    if (created) onSelect({ kind: 'account', hostId: host.id, account: created.name })
+    if (!created) return
+    // The default model and effort from the settings, for a new account.
+    if (settings.defaultModel || settings.defaultEffort) {
+      await action.run('model', () =>
+        api.claudeSettingsSet({
+          hostId: host.id,
+          accounts: [created.name],
+          model: settings.defaultModel,
+          effort: settings.defaultEffort,
+          effortModels: effortModels(settings.defaultModel ?? ''),
+        }),
+      )
+      void queryClient.invalidateQueries({ queryKey: ['claudeSettings', host.id] })
+    }
+    onSelect({ kind: 'account', hostId: host.id, account: created.name })
   }
 
   async function saveSuffix() {
@@ -94,7 +116,7 @@ export function HostView({
             <dd>
               <code>{data.accountsBase}</code>
             </dd>
-            <dt>Suffixe Remote Control</dt>
+            <dt title="Ajouté entre parenthèses au nom des sessions dans claude.ai et l'app Claude">Suffixe Remote Control</dt>
             <dd>
               {suffix === null ? (
                 <>
@@ -122,6 +144,10 @@ export function HostView({
           </dl>
         )}
       </section>
+
+      <HealthCard host={host} />
+
+      <SshCard host={host} home={data?.home} />
 
       <section className="card">
         <div className="card-head">
@@ -151,6 +177,7 @@ export function HostView({
                   )}
                 </td>
                 <td className="muted">{account.account?.plan ?? ''}</td>
+                <td className="muted small">{claudeSettings.data ? describeClaudeSettings(claudeSettings.data[account.name]) : ''}</td>
                 <td className="muted">
                   {account.runningSessions} en cours / {account.sessions}
                 </td>

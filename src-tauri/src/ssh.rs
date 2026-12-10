@@ -1,0 +1,456 @@
+//! SSH from this computer to the hosts, through the system's OpenSSH: which
+//! keys there are, making one, putting one on a host (asking its password
+//! once, in a console), checking that it gets in without a password, and
+//! opening a console attached to a tmux window.
+//!
+//! Every word written on a command line here is checked first (user names,
+//! host names, key files, public keys), so nothing a host says can add to
+//! what runs on this computer.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde::Serialize;
+
+use crate::error::{AppError, AppResult};
+use crate::remote::hosts::RemoteHost;
+use crate::settings::Settings;
+
+/// A key pair in `~/.ssh`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKey {
+    /// The private key, what `ssh -i` takes.
+    pub path: String,
+    /// `ssh-ed25519`, `ssh-rsa`, …
+    pub kind: String,
+    pub comment: String,
+}
+
+/// Whether ssh gets into a host without asking anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "status", content = "detail")]
+pub enum SshAccess {
+    /// In with a key, no password.
+    Ready,
+    /// The host would take a password: the key isn't installed there.
+    AsksPassword,
+    /// The host takes keys only, and none of ours.
+    KeyRefused,
+    /// The host's key changed since last time: maybe reinstalled, maybe not
+    /// the same machine.
+    HostKeyChanged,
+    /// Not reachable; what ssh said.
+    Unreachable(String),
+}
+
+fn ssh_dir() -> AppResult<PathBuf> {
+    dirs::home_dir()
+        .map(|home| home.join(".ssh"))
+        .ok_or_else(|| AppError::NotFound("no home folder".into()))
+}
+
+/// Pure: a public key line, as `(kind, base64, comment)`, when it is one.
+fn parse_public_key(line: &str) -> Option<(String, String, String)> {
+    let mut words = line.split_whitespace();
+    let kind = words.next()?;
+    let data = words.next()?;
+    let comment = words.collect::<Vec<_>>().join(" ");
+    let kind_ok = matches!(
+        kind,
+        "ssh-ed25519"
+            | "ssh-rsa"
+            | "ecdsa-sha2-nistp256"
+            | "ecdsa-sha2-nistp384"
+            | "ecdsa-sha2-nistp521"
+            | "sk-ssh-ed25519@openssh.com"
+            | "sk-ecdsa-sha2-nistp256@openssh.com"
+    );
+    let data_ok = data.len() > 40
+        && data
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=');
+    (kind_ok && data_ok).then(|| (kind.to_owned(), data.to_owned(), comment))
+}
+
+/// The key pairs in `~/.ssh`: a `.pub` with its private key beside it.
+pub fn list_keys() -> AppResult<Vec<SshKey>> {
+    let dir = ssh_dir()?;
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(Vec::new());
+    };
+    let mut keys: Vec<SshKey> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "pub"))
+        .filter_map(|public| {
+            let private = public.with_extension("");
+            let text = std::fs::read_to_string(&public).ok()?;
+            let (kind, _, comment) = parse_public_key(text.lines().next()?)?;
+            private.is_file().then(|| SshKey {
+                path: private.to_string_lossy().into_owned(),
+                kind,
+                comment,
+            })
+        })
+        .collect();
+    // The usual default first.
+    keys.sort_by_key(|key| (!key.path.ends_with("id_ed25519"), key.path.clone()));
+    Ok(keys)
+}
+
+/// A key file path that is safe to write, quoted, on a cmd line, and exists.
+fn key_path_ok(path: &str) -> AppResult<&str> {
+    let plain = !path.is_empty()
+        && path.len() < 260
+        && !path.chars().any(|c| matches!(c, '"' | '\'' | '%' | '!' | '^' | '&' | '|' | '<' | '>') || c.is_control());
+    if !plain || !Path::new(path).is_file() {
+        return Err(AppError::Validation(format!("{path} isn't a key file")));
+    }
+    Ok(path)
+}
+
+/// Make an ed25519 key with no passphrase in `~/.ssh` (`id_ed25519`, or
+/// `id_ed25519_claude_manager` when that one is taken).
+pub fn generate_key() -> AppResult<SshKey> {
+    let dir = ssh_dir()?;
+    std::fs::create_dir_all(&dir)?;
+    let path = ["id_ed25519", "id_ed25519_claude_manager"]
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|path| !path.exists())
+        .ok_or_else(|| AppError::Validation("~/.ssh already has both id_ed25519 keys".into()))?;
+    let computer = hostname::get()
+        .ok()
+        .and_then(|name| name.into_string().ok())
+        .unwrap_or_else(|| "pc".into());
+    let output = hidden(Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C"]))
+        .arg(format!("claude-manager@{computer}"))
+        .arg("-f")
+        .arg(&path)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|err| AppError::Io(std::io::Error::other(format!("ssh-keygen: {err}. Is OpenSSH installed?"))))?;
+    if !output.status.success() {
+        return Err(AppError::Io(std::io::Error::other(format!(
+            "ssh-keygen: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))));
+    }
+    list_keys()?
+        .into_iter()
+        .find(|key| Path::new(&key.path) == path)
+        .ok_or_else(|| AppError::NotFound("the new key".into()))
+}
+
+/// `user@host`, checked.
+fn target(host: &RemoteHost, user: Option<&str>) -> AppResult<String> {
+    let hostname_ok = !host.hostname.is_empty()
+        && host.hostname.len() <= 253
+        && !host.hostname.starts_with(['-', '.'])
+        && host
+            .hostname
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
+    if !hostname_ok {
+        return Err(AppError::Validation(format!("{:?} isn't a host name", host.hostname)));
+    }
+    match user {
+        Some(user) if crate::remote::ssh_user_ok(user) => Ok(format!("{user}@{}", host.hostname)),
+        Some(user) => Err(AppError::Validation(format!("{user:?} isn't a user name"))),
+        None => Ok(host.hostname.clone()),
+    }
+}
+
+/// The key to use for `host`: its own, else the app's default, else ssh's.
+fn key_for(host: &RemoteHost, settings: &Settings) -> AppResult<Option<String>> {
+    host.ssh_key
+        .clone()
+        .or_else(|| settings.default_ssh_key.clone())
+        .map(|path| key_path_ok(&path).map(str::to_owned))
+        .transpose()
+}
+
+/// The options every ssh here starts with.
+fn base_options(key: Option<&str>, settings: &Settings) -> Vec<String> {
+    let mut options = Vec::new();
+    if settings.ssh_accept_new_host_keys {
+        options.extend(["-o".into(), "StrictHostKeyChecking=accept-new".into()]);
+    }
+    if let Some(key) = key {
+        options.extend(["-i".into(), key.into(), "-o".into(), "IdentitiesOnly=yes".into()]);
+    }
+    options
+}
+
+/// Without a console window of its own (Windows).
+fn hidden(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+/// Try to get in without asking anything (`BatchMode`).
+pub fn probe(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppResult<SshAccess> {
+    let key = key_for(host, settings)?;
+    let mut command = Command::new("ssh");
+    command
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=6"])
+        .args(base_options(key.as_deref(), settings))
+        .args(["--", &target(host, user)?, "true"])
+        .stdin(Stdio::null());
+    let output = hidden(&mut command)
+        .output()
+        .map_err(|err| AppError::Io(std::io::Error::other(format!("ssh: {err}. Is OpenSSH installed?"))))?;
+    Ok(access(output.status.success(), &String::from_utf8_lossy(&output.stderr)))
+}
+
+/// Run `remote` on the host without asking anything, `input` on its stdin.
+pub fn run_batch(
+    host: &RemoteHost,
+    user: Option<&str>,
+    settings: &Settings,
+    remote: &str,
+    input: &[u8],
+) -> AppResult<std::process::Output> {
+    use std::io::Write;
+    let key = key_for(host, settings)?;
+    let mut command = Command::new("ssh");
+    command
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"])
+        .args(base_options(key.as_deref(), settings))
+        .args(["--", &target(host, user)?, remote])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = hidden(&mut command)
+        .spawn()
+        .map_err(|err| AppError::Io(std::io::Error::other(format!("ssh: {err}. Is OpenSSH installed?"))))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(input)?;
+    }
+    Ok(child.wait_with_output()?)
+}
+
+/// Pure: what a `BatchMode` attempt says about getting in.
+pub fn access(success: bool, stderr: &str) -> SshAccess {
+    if success {
+        return SshAccess::Ready;
+    }
+    if stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+        return SshAccess::HostKeyChanged;
+    }
+    if let Some(methods) = stderr
+        .split("Permission denied (")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+    {
+        let asks = methods
+            .split(',')
+            .any(|method| method == "password" || method == "keyboard-interactive");
+        return if asks { SshAccess::AsksPassword } else { SshAccess::KeyRefused };
+    }
+    let said = stderr
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("ssh failed")
+        .to_owned();
+    SshAccess::Unreachable(said)
+}
+
+/// The shell command, run on the host, that adds `public` to
+/// `~/.ssh/authorized_keys` unless it's there already.
+fn install_command(public_key_line: &str) -> AppResult<String> {
+    let (kind, data, comment) = parse_public_key(public_key_line)
+        .ok_or_else(|| AppError::Validation("that isn't a public key".into()))?;
+    // Only plain characters in the comment: it goes between single quotes,
+    // inside double quotes on a cmd line.
+    let comment: String = comment
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '@' | '.' | '_' | '-'))
+        .collect();
+    let line = if comment.is_empty() { format!("{kind} {data}") } else { format!("{kind} {data} {comment}") };
+    Ok(format!(
+        "umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && \
+         (grep -qF '{data}' ~/.ssh/authorized_keys || echo '{line}' >> ~/.ssh/authorized_keys) && \
+         echo && echo 'Cle installee : la prochaine connexion ne demandera plus le mot de passe.'"
+    ))
+}
+
+/// Open a console that puts the key on the host: ssh asks the host's
+/// password there, once.
+pub fn install_key(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppResult<()> {
+    let key = match key_for(host, settings)? {
+        Some(key) => key,
+        None => list_keys()?
+            .into_iter()
+            .next()
+            .map(|key| key.path)
+            .ok_or_else(|| AppError::NotFound("no SSH key on this computer: create one first".into()))?,
+    };
+    let public = std::fs::read_to_string(format!("{key}.pub"))?;
+    let remote = install_command(public.lines().next().unwrap_or_default())?;
+    let mut words = Vec::new();
+    if settings.ssh_accept_new_host_keys {
+        words.extend(["-o".to_owned(), "StrictHostKeyChecking=accept-new".to_owned()]);
+    }
+    words.extend(["--".to_owned(), target(host, user)?]);
+    open_console(&words, &remote)
+}
+
+/// Open a console attached to a tmux window on the host. `attach` was
+/// checked by [`crate::remote::terminal_attach_args`].
+pub fn open_attach(host: &RemoteHost, user: Option<&str>, attach: &str, settings: &Settings) -> AppResult<()> {
+    let key = key_for(host, settings)?;
+    let mut words = vec!["-t".to_owned()];
+    words.extend(base_options(key.as_deref(), settings));
+    words.extend(["--".to_owned(), target(host, user)?]);
+    open_console(&words, attach)
+}
+
+/// `ssh <words> "<remote>"` in a new console that stays open on what ssh
+/// said when it fails.
+fn open_console(words: &[String], remote: &str) -> AppResult<()> {
+    if remote.contains('"') {
+        return Err(AppError::Validation("unexpected quote in a remote command".into()));
+    }
+    #[cfg(windows)]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        // Each word is plain (checked above); a key path may have spaces,
+        // so every word is quoted.
+        let quoted: Vec<String> = words.iter().map(|word| format!("\"{word}\"")).collect();
+        let line = format!("/c ssh {} \"{remote}\" || pause", quoted.join(" "));
+        let mut command = Command::new("cmd");
+        command.raw_arg(line).creation_flags(CREATE_NEW_CONSOLE);
+        command
+    };
+    #[cfg(windows)]
+    return command
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| AppError::Io(std::io::Error::other(format!("could not start ssh ({err}). Is OpenSSH installed?"))));
+    #[cfg(not(windows))]
+    {
+        let line = shell_line(words, remote);
+        // Keep the window open on what ssh said when it fails.
+        let script = format!("{line} || {{ echo; echo 'Entrée pour fermer'; read -r _; }}");
+        open_terminal_running(&script)
+    }
+}
+
+/// `ssh 'word' … 'remote'`, each word quoted for a POSIX shell.
+#[cfg_attr(windows, allow(dead_code))]
+fn shell_line(words: &[String], remote: &str) -> String {
+    let quote = |word: &str| format!("'{}'", word.replace('\'', "'\\''"));
+    let mut line = String::from("ssh");
+    for word in words.iter().map(String::as_str).chain([remote]) {
+        line.push(' ');
+        line.push_str(&quote(word));
+    }
+    line
+}
+
+/// macOS: a new Terminal window running `script`.
+#[cfg(target_os = "macos")]
+fn open_terminal_running(script: &str) -> AppResult<()> {
+    let escaped = script.replace('\\', "\\\\").replace('"', "\\\"");
+    Command::new("osascript")
+        .args(["-e", &format!("tell application \"Terminal\" to do script \"{escaped}\""), "-e", "tell application \"Terminal\" to activate"])
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| AppError::Io(std::io::Error::other(format!("could not open Terminal ({err})"))))
+}
+
+/// Linux and others: the first terminal emulator found, running `script`.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn open_terminal_running(script: &str) -> AppResult<()> {
+    let on_path = |name: &str| {
+        std::env::var_os("PATH")
+            .map(|path| std::env::split_paths(&path).any(|dir| dir.join(name).is_file()))
+            .unwrap_or(false)
+    };
+    // (program, what goes before the command)
+    let known: [(&str, &[&str]); 10] = [
+        ("x-terminal-emulator", &["-e"]),
+        ("gnome-terminal", &["--"]),
+        ("konsole", &["-e"]),
+        ("xfce4-terminal", &["-x"]),
+        ("kitty", &[]),
+        ("alacritty", &["-e"]),
+        ("wezterm", &["start", "--"]),
+        ("foot", &[]),
+        ("tilix", &["-e"]),
+        ("xterm", &["-e"]),
+    ];
+    let preferred = std::env::var("TERMINAL").ok().filter(|name| on_path(name));
+    let (program, before): (String, &[&str]) = match preferred {
+        Some(name) => (name, &["-e"]),
+        None => known
+            .iter()
+            .find(|(name, _)| on_path(name))
+            .map(|(name, before)| ((*name).to_owned(), *before))
+            .ok_or_else(|| AppError::NotFound("no terminal emulator (gnome-terminal, konsole, xterm…)".into()))?,
+    };
+    Command::new(program)
+        .args(before)
+        .args(["sh", "-c", script])
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| AppError::Io(std::io::Error::other(format!("could not open a terminal ({err})"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGl3ZWJ5ZXF1aXRlcGxhaW5rZXlmb3J0ZXN0aW5n claude-manager@PC";
+
+    #[test]
+    fn reads_public_keys_and_nothing_else() {
+        let (kind, data, comment) = parse_public_key(KEY).unwrap();
+        assert_eq!(kind, "ssh-ed25519");
+        assert!(data.starts_with("AAAA"));
+        assert_eq!(comment, "claude-manager@PC");
+        assert!(parse_public_key("ssh-ed25519 'injected'; rm -rf ~").is_none());
+        assert!(parse_public_key("not-a-key AAAAC3NzaC1lZDI1NTE5AAAAIGl3ZWJ5ZXF1aXRlcGxhaW5rZXlmb3J0ZXN0aW5n").is_none());
+    }
+
+    #[test]
+    fn the_install_command_keeps_quotes_out_of_the_comment() {
+        let command = install_command(&format!("{KEY}' ; echo \"pwned")).unwrap();
+        assert!(!command.contains('"'));
+        // The quote and the spaces from the comment are gone: the key stays
+        // one quoted word for the remote shell.
+        assert!(command.contains(
+            "echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGl3ZWJ5ZXF1aXRlcGxhaW5rZXlmb3J0ZXN0aW5n claude-manager@PCechopwned' >>"
+        ));
+        assert!(command.contains("grep -qF 'AAAAC3"));
+    }
+
+    #[test]
+    fn quotes_every_word_for_the_shell() {
+        let line = shell_line(&["-t".into(), "--".into(), "me@h".into()], "echo 'a' && b");
+        assert_eq!(line, "ssh '-t' '--' 'me@h' 'echo '\\''a'\\'' && b'");
+    }
+
+    #[test]
+    fn tells_a_password_from_a_refused_key() {
+        assert_eq!(access(true, ""), SshAccess::Ready);
+        assert_eq!(
+            access(false, "alex@h: Permission denied (publickey,password)."),
+            SshAccess::AsksPassword
+        );
+        assert_eq!(access(false, "alex@h: Permission denied (publickey)."), SshAccess::KeyRefused);
+        assert_eq!(
+            access(false, "ssh: Could not resolve hostname h: No such host is known.\n"),
+            SshAccess::Unreachable("ssh: Could not resolve hostname h: No such host is known.".into())
+        );
+    }
+}

@@ -4,6 +4,7 @@ import { check, type Update } from '@tauri-apps/plugin-updater'
 import { useEffect, useState } from 'react'
 
 import { errorMessage } from '../api'
+import { useSettings } from '../settings'
 
 /** How often to look for a new release while the app is open. */
 const EVERY = 6 * 60 * 60 * 1000
@@ -54,12 +55,18 @@ export function UpdateBanner() {
     }
   }
 
+  const { settings, loaded } = useSettings()
+
   useEffect(() => {
     getVersion().then(setVersion, () => {})
+  }, [])
+
+  useEffect(() => {
+    if (!loaded || !settings.autoUpdate) return
     void lookForUpdate(true)
     const timer = setInterval(() => void lookForUpdate(true), EVERY)
     return () => clearInterval(timer)
-  }, [])
+  }, [loaded, settings.autoUpdate])
 
   return (
     <div className="update">

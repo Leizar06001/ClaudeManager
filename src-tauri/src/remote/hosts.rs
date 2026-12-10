@@ -37,6 +37,13 @@ pub struct RemoteHost {
     /// sign-in and sessions, are the host's.
     #[serde(default)]
     pub profiles: std::collections::BTreeMap<String, RemoteProfileLook>,
+    /// Who to log in as for "Open in SSH"; ssh's default (this computer's
+    /// user name) when `None`.
+    #[serde(default)]
+    pub ssh_user: Option<String>,
+    /// The private key ssh uses for this host; the app's default when `None`.
+    #[serde(default)]
+    pub ssh_key: Option<String>,
 }
 
 /// How a remote profile looks in the sidebar.
@@ -168,6 +175,8 @@ mod tests {
             paired_at: "2026-09-22T00:00:00Z".into(),
             last_good_address: None,
             profiles: Default::default(),
+            ssh_user: None,
+            ssh_key: None,
         }
     }
 
@@ -201,5 +210,16 @@ mod tests {
             host.addresses_to_try(),
             vec!["xjopa1:7443", "100.1.2.3:7443"]
         );
+    }
+
+    #[test]
+    fn the_default_ssh_user_owns_the_home_folder() {
+        use super::super::user_from_home;
+        assert_eq!(user_from_home("/home/alex"), Some("alex".into()));
+        assert_eq!(user_from_home("/home/alex/"), Some("alex".into()));
+        assert_eq!(user_from_home("/root"), Some("root".into()));
+        assert_eq!(user_from_home("/"), None);
+        assert_eq!(user_from_home("/home/-x"), None);
+        assert_eq!(user_from_home("/home/a b"), None);
     }
 }

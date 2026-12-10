@@ -1,0 +1,182 @@
+// Visual check of the UI with fake hosts (src/dev/mock.ts): starts Vite,
+// drives a headless Chromium through the main screens and writes
+// screenshots to screenshots/. Run from WSL: `npm run visual`.
+
+import { spawn } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '..')
+const out = join(root, 'screenshots')
+mkdirSync(out, { recursive: true })
+
+process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(root, '.playwright')
+// Windows' own fonts (Segoe UI, Consolas) when run from WSL, as in the app.
+// Copied to a local folder: fontconfig scanning all of /mnt/c/Windows/Fonts
+// through WSL takes minutes.
+const windowsFonts = '/mnt/c/Windows/Fonts'
+if (existsSync(windowsFonts)) {
+  const fonts = join(root, '.tmp', 'fonts')
+  mkdirSync(fonts, { recursive: true })
+  for (const name of readdirSync(windowsFonts)) {
+    if (/^(segoeui|seguisb|seguisym|seguiemj|consola|cascadia)/i.test(name) && !existsSync(join(fonts, name)))
+      copyFileSync(join(windowsFonts, name), join(fonts, name))
+  }
+  const conf = join(root, '.tmp', 'fonts.conf')
+  writeFileSync(
+    conf,
+    `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>${fonts}</dir><include ignore_missing="yes">/etc/fonts/fonts.conf</include><cachedir>${join(root, '.tmp', 'fontcache')}</cachedir></fontconfig>`,
+  )
+  process.env.FONTCONFIG_FILE = conf
+}
+
+const { chromium } = await import('playwright')
+
+// Vite itself, not through npx: killing npx would leave Vite running.
+const vite = spawn(process.execPath, [join(root, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', '1420', '--strictPort'], {
+  cwd: root,
+  stdio: ['ignore', 'pipe', 'inherit'],
+})
+await new Promise((ready, fail) => {
+  vite.stdout.on('data', (chunk) => String(chunk).includes(':1420') && ready())
+  vite.on('exit', (code) => fail(new Error(`vite exited with ${code}`)))
+})
+
+const browser = await chromium.launch()
+const failures = []
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 820 } })
+  page.on('pageerror', (error) => failures.push(`page error: ${error.message}`))
+  const shot = async (name) => {
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: join(out, `${name}.png`) })
+    console.log(`screenshots/${name}.png`)
+  }
+
+  page.setDefaultTimeout(60_000)
+  // The first load is slow: Vite prepares the dependencies through /mnt/d.
+  await page.goto('http://127.0.0.1:1420/?mock', { timeout: 180_000, waitUntil: 'domcontentloaded' })
+  await page.getByText('Plan.md listing').waitFor({ timeout: 180_000 })
+  await shot('01-overview')
+
+  await page.locator('.nav-item', { hasText: 'Atelier' }).click()
+  await page.getByText('Demande un mot de passe').waitFor()
+  await page.getByText('État de la machine').waitFor()
+  await page.getByText(/Go libres sur/).waitFor()
+  await shot('02-host')
+
+  await page.locator('.nav-item', { hasText: 'Atelier' }).click({ button: 'right' })
+  await shot('03-menu-host')
+  await page.keyboard.press('Escape')
+
+  await page.locator('.nav-item.sub', { hasText: 'default' }).first().click()
+  await page.getByText('Refactor du parser').waitFor()
+  await page.getByText('Opus 5.5 · effort très élevé').waitFor()
+  await shot('04-sessions')
+  await page.locator('.model-line').getByRole('button', { name: 'modifier' }).click()
+  await page.getByLabel('Modèle').selectOption('claude-fable-5-2[1m]')
+  await page.getByLabel('Effort').selectOption('max')
+  await shot('04c-model-edit')
+  await page.locator('.model-line').getByRole('button', { name: 'Enregistrer' }).click()
+  await page.getByText('Fable 5.2 · contexte 1M · effort maximum').waitFor()
+
+  await page.locator('tr', { hasText: 'Refactor du parser' }).getByRole('button', { name: /^Redémarrer/ }).hover()
+  await page.locator('.tooltip').waitFor()
+  await shot('04b-tooltip')
+  await page.mouse.move(5, 400)
+
+  await page.locator('tr', { hasText: 'Plan.md listing' }).click({ button: 'right', position: { x: 60, y: 12 } })
+  await shot('05-menu-session')
+  await page.keyboard.press('Escape')
+
+  await page.locator('tr', { hasText: 'Refactor du parser' }).getByRole('button', { name: /^Fenêtre/ }).click()
+  await page.locator('.terminal pre').waitFor()
+  await page.waitForTimeout(400)
+  await shot('06-window')
+  const fit = await page.locator('.terminal').evaluate((box) => ({
+    fitsWidth: box.scrollWidth <= box.clientWidth + 1,
+    atBottom: Math.abs(box.scrollHeight - box.clientHeight - box.scrollTop) <= 2,
+    fontSize: getComputedStyle(box.querySelector('pre')).fontSize,
+  }))
+  console.log('terminal 1280×820:', fit)
+  if (!fit.fitsWidth) failures.push('terminal wider than its box at 1280×820')
+  if (!fit.atBottom) failures.push('terminal not scrolled to the bottom at 1280×820')
+
+  await page.locator('.terminal').click({ button: 'right', position: { x: 200, y: 200 } })
+  await shot('07-menu-terminal')
+  await page.keyboard.press('Escape')
+
+  await page.setViewportSize({ width: 900, height: 560 })
+  await page.waitForTimeout(400)
+  await shot('08-window-small')
+  const small = await page.locator('.terminal').evaluate((box) => ({
+    atBottom: Math.abs(box.scrollHeight - box.clientHeight - box.scrollTop) <= 2,
+    fontSize: getComputedStyle(box.querySelector('pre')).fontSize,
+  }))
+  console.log('terminal 900×560:', small)
+  if (!small.atBottom) failures.push('terminal not scrolled to the bottom at 900×560')
+  await page.setViewportSize({ width: 1280, height: 820 })
+  await page.getByRole('button', { name: 'Fermer' }).click()
+
+  await page.locator('tr', { hasText: 'Plan.md listing' }).getByRole('button', { name: /^SSH/ }).waitFor()
+  await page.locator('tr', { hasText: 'Refactor du parser' }).getByRole('button', { name: /^SSH/ }).waitFor()
+
+  await page.locator('.nav-item', { hasText: 'Usage' }).click()
+  await page.locator('.tile-value').first().waitFor()
+  await page.locator('.callout', { hasText: 'vps-ovh' }).first().waitFor()
+  await page.locator('.limit-card', { hasText: 'Session en cours (5 h)' }).waitFor()
+  await shot('13a-limits')
+  await page.locator('.bar-track').nth(5).hover()
+  await shot('13-usage')
+  await page.locator('.segmented button', { hasText: '30 jours' }).click()
+  await page.waitForTimeout(500)
+  await shot('14-usage-30')
+
+  await page.locator('.nav-item', { hasText: 'Remote Control' }).click()
+  await page.locator('tr.clickable', { hasText: 'Refactor du parser' }).locator('strong').first().click()
+  await page.locator('.terminal').waitFor()
+  await shot('15-overview-click')
+  await page.keyboard.press('Escape')
+  await page.locator('.terminal').waitFor({ state: 'detached', timeout: 5000 }).catch(async () => {
+    await page.getByRole('button', { name: /fermer|✕/i }).first().click()
+  })
+
+  await page.keyboard.press('Control+k')
+  await page.locator('.palette input').fill('refactor')
+  await page.locator('.palette-list li.active', { hasText: 'Refactor du parser' }).waitFor()
+  await shot('16-palette')
+  await page.keyboard.press('Enter')
+  await page.locator('.terminal').waitFor()
+  await page.getByRole('button', { name: 'Fermer' }).click()
+  await page.keyboard.press('Control+k')
+  await page.locator('.palette input').fill('param')
+  await page.keyboard.press('Enter')
+
+  await page.getByRole('heading', { name: 'Paramètres' }).waitFor()
+  await shot('10-settings')
+  await page.getByText('Raccourcis clavier').scrollIntoViewIfNeeded()
+  await shot('10b-settings-shortcuts')
+  await page.locator('.segmented button', { hasText: 'Sombre' }).click()
+  await page.waitForTimeout(300)
+  await shot('11-settings-dark')
+  await page.locator('.nav-item.sub', { hasText: 'default' }).first().click()
+  await page.getByText('Refactor du parser').waitFor()
+  await shot('12-sessions-dark')
+  await page.locator('.nav-item', { hasText: 'Paramètres' }).click()
+  await page.locator('.segmented button', { hasText: 'Clair' }).click()
+
+  await page.getByRole('button', { name: '+ Appairer une machine' }).click()
+  await page.locator('textarea').fill('du texte dans le champ')
+  await page.locator('textarea').selectText()
+  await page.locator('textarea').click({ button: 'right' })
+  await shot('09-menu-field')
+} finally {
+  await browser.close()
+  vite.kill()
+}
+
+if (failures.length) {
+  console.error(`\n${failures.length} problème(s) :\n- ${failures.join('\n- ')}`)
+  process.exit(1)
+}
+console.log('\nOK')

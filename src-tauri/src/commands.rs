@@ -11,6 +11,7 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::error::{AppError, AppResult};
+use crate::{claude_config, settings, ssh, usage};
 use crate::remote::{self, hosts::HostList, hosts::RemoteHost, secrets, PairingPreview};
 
 fn list() -> AppResult<HostList> {
@@ -43,6 +44,11 @@ pub async fn host_pair(code: String, label: Option<String>) -> AppResult<RemoteH
 #[tauri::command]
 pub fn host_rename(host_id: String, label: String) -> AppResult<RemoteHost> {
     remote::rename(&list()?, &host_id, &label)
+}
+
+#[tauri::command]
+pub fn host_set_ssh_user(host_id: String, user: Option<String>) -> AppResult<RemoteHost> {
+    remote::set_ssh_user(&list()?, &host_id, user.as_deref())
 }
 
 #[tauri::command]
@@ -261,24 +267,188 @@ pub async fn window_keys(
     remote::window_keys(&list()?, secrets::store(), &host_id, &account, &window_id, keys).await
 }
 
-/// Opens a new console running `ssh -t <host> 'tmux attach …'`.
-#[tauri::command]
-pub fn open_terminal(host_id: String, attach: String) -> AppResult<()> {
-    let host = list()?.find(&host_id)?;
-    let args = remote::terminal_attach_args(&host, &attach)?;
-    let mut command = std::process::Command::new("ssh");
-    command.args(&args);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-        command.creation_flags(CREATE_NEW_CONSOLE);
+/// Who ssh logs in as on `host`: its own setting, else the owner of its
+/// home folder (`/home/alex` → `alex`), who the server runs as.
+async fn ssh_user(list: &HostList, host: &RemoteHost) -> Option<String> {
+    if host.ssh_user.is_some() {
+        return host.ssh_user.clone();
     }
-    command.spawn().map(|_| ()).map_err(|err| {
-        AppError::Io(std::io::Error::other(format!(
-            "could not start ssh ({err}). Is OpenSSH installed?"
-        )))
+    let info = remote::info(list, secrets::store(), &host.id).await.ok()?;
+    remote::user_from_home(&info.home)
+}
+
+/// Opens a new console attached to a tmux window over ssh.
+#[tauri::command]
+pub async fn open_terminal(host_id: String, attach: String) -> AppResult<()> {
+    let list = list()?;
+    let host = list.find(&host_id)?;
+    // Checks that `attach` is exactly a tmux attach for one window.
+    remote::terminal_attach_args(&host, &attach)?;
+    let user = ssh_user(&list, &host).await;
+    ssh::open_attach(&host, user.as_deref(), &attach, &settings::load()?)
+}
+
+// ---- Clés SSH ----
+
+#[tauri::command]
+pub fn ssh_keys_list() -> AppResult<Vec<ssh::SshKey>> {
+    ssh::list_keys()
+}
+
+#[tauri::command]
+pub fn ssh_key_generate() -> AppResult<ssh::SshKey> {
+    ssh::generate_key()
+}
+
+/// The key ssh uses for one host (`None`: the app's default).
+#[tauri::command]
+pub fn host_set_ssh_key(host_id: String, key: Option<String>) -> AppResult<RemoteHost> {
+    let key = key.filter(|key| !key.trim().is_empty());
+    if let Some(key) = &key {
+        if !std::path::Path::new(key).is_file() {
+            return Err(AppError::Validation(format!("{key} isn't a file")));
+        }
+    }
+    list()?.update(&host_id, |host| host.ssh_key = key)
+}
+
+/// Whether ssh gets into the host without a password.
+#[tauri::command]
+pub async fn ssh_probe(host_id: String) -> AppResult<ssh::SshAccess> {
+    let list = list()?;
+    let host = list.find(&host_id)?;
+    let user = ssh_user(&list, &host).await;
+    let settings = settings::load()?;
+    tauri::async_runtime::spawn_blocking(move || ssh::probe(&host, user.as_deref(), &settings))
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
+}
+
+/// Opens a console that installs the key on the host (asks its password once).
+#[tauri::command]
+pub async fn ssh_install_key(host_id: String) -> AppResult<()> {
+    let list = list()?;
+    let host = list.find(&host_id)?;
+    let user = ssh_user(&list, &host).await;
+    ssh::install_key(&host, user.as_deref(), &settings::load()?)
+}
+
+// ---- Usage ----
+
+/// The host's accounts, as `(name, config dir)`.
+async fn account_dirs(list: &HostList, host_id: &str) -> AppResult<Vec<(String, String)>> {
+    Ok(remote::accounts(list, secrets::store(), host_id)
+        .await?
+        .into_iter()
+        .map(|account| (account.name, account.config_dir))
+        .collect())
+}
+
+/// Runs `remote` on the host over ssh, `script` on its stdin; its stdout.
+async fn run_remote(list: &HostList, host_id: &str, remote_command: String, script: &'static [u8]) -> AppResult<Vec<u8>> {
+    let host = list.find(host_id)?;
+    let user = ssh_user(list, &host).await;
+    let settings = settings::load()?;
+    let output = tauri::async_runtime::spawn_blocking(move || {
+        ssh::run_batch(&host, user.as_deref(), &settings, &remote_command, script)
     })
+    .await
+    .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let message = match (output.status.code(), ssh::access(false, &stderr)) {
+        (Some(127), _) => "python3 n'est pas installé sur la machine".to_owned(),
+        (_, ssh::SshAccess::AsksPassword | ssh::SshAccess::KeyRefused) => {
+            "Il faut un accès SSH par clé : installe la clé depuis la page de la machine".to_owned()
+        }
+        (_, ssh::SshAccess::HostKeyChanged) => "La clé SSH de la machine a changé".to_owned(),
+        (_, ssh::SshAccess::Unreachable(said)) => said,
+        (_, ssh::SshAccess::Ready) => "ssh a échoué".to_owned(),
+    };
+    Err(AppError::Remote { code: "ssh".into(), message })
+}
+
+/// Tokens used on the host over the last `days`, per account, read from
+/// the transcripts over ssh.
+#[tauri::command]
+pub async fn host_usage(host_id: String, days: u32) -> AppResult<usage::UsageReport> {
+    let list = list()?;
+    let command = usage::command(days, &account_dirs(&list, &host_id).await?)?;
+    usage::parse(&run_remote(&list, &host_id, command, usage::script()).await?)
+}
+
+/// How much of each account's plan limits is used, and when they reset.
+#[tauri::command]
+pub async fn host_limits(host_id: String) -> AppResult<serde_json::Value> {
+    let list = list()?;
+    let command = usage::limits_command(&account_dirs(&list, &host_id).await?)?;
+    let stdout = run_remote(&list, &host_id, command, usage::limits_script()).await?;
+    Ok(serde_json::from_slice(&stdout)?)
+}
+
+/// Disk, memory and load of the host.
+#[tauri::command]
+pub async fn host_health(host_id: String) -> AppResult<usage::Health> {
+    let list = list()?;
+    let stdout = run_remote(&list, &host_id, "sh -s".into(), usage::health_script()).await?;
+    usage::parse_health(&String::from_utf8_lossy(&stdout))
+}
+
+// ---- Modèle et effort ----
+
+/// Each account's model and efforts, as its settings.json says.
+#[tauri::command]
+pub async fn claude_settings_get(host_id: String) -> AppResult<serde_json::Value> {
+    let list = list()?;
+    let command = claude_config::get_command(&account_dirs(&list, &host_id).await?)?;
+    Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
+}
+
+/// Sets the model and the effort new sessions start with, for `accounts`
+/// (every account of the host when `None`). `None` for a value: Claude
+/// Code's default.
+#[tauri::command]
+pub async fn claude_settings_set(
+    host_id: String,
+    accounts: Option<Vec<String>>,
+    model: Option<String>,
+    effort: Option<String>,
+    effort_models: Vec<String>,
+) -> AppResult<serde_json::Value> {
+    let list = list()?;
+    let mut dirs = account_dirs(&list, &host_id).await?;
+    if let Some(names) = &accounts {
+        dirs.retain(|(name, _)| names.contains(name));
+        if dirs.is_empty() {
+            return Err(AppError::NotFound(format!("account {}", names.join(", "))));
+        }
+    }
+    let command = claude_config::set_command(model.as_deref(), effort.as_deref(), &effort_models, &dirs)?;
+    Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
+}
+
+// ---- Paramètres ----
+
+#[tauri::command]
+pub fn settings_get() -> AppResult<settings::Settings> {
+    settings::load()
+}
+
+#[tauri::command]
+pub fn settings_set(settings: settings::Settings) -> AppResult<settings::Settings> {
+    settings::save(&settings)
+}
+
+/// Shows the app's data folder (hosts, settings) in the file explorer.
+#[tauri::command]
+pub fn open_data_folder(app: AppHandle) -> AppResult<()> {
+    let dir = crate::paths::app_data_dir()?;
+    std::fs::create_dir_all(&dir)?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))
 }
 
 // ---- Ouvrir dans Claude ----
@@ -303,6 +473,12 @@ pub fn open_in_claude(app: AppHandle, bridge_session_id: String, in_app: bool) -
         format!("https://claude.ai/code/{bridge_session_id}")
     };
     open(&app, &url)
+}
+
+/// Opens the app's GitHub page.
+#[tauri::command]
+pub fn open_project_page(app: AppHandle) -> AppResult<()> {
+    open(&app, "https://github.com/Leizar06001/ClaudeManager")
 }
 
 /// Opens a page on claude.ai, such as a Remote Control server's environment.
