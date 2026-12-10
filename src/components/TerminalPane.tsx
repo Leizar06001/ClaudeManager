@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { api, errorMessage, type TermRun } from '../api'
 import { color256 } from '../ansi'
+import { pieces } from '../terminal/cells'
 import { keyBytes, pasteBytes, wheelBytes } from '../terminal/keys'
 import { closePane, detach, setFontSize, split, updatePane, useFontSize, useFrame, zoom, type PaneInfo } from '../terminal/store'
 import { readClipboard, useContextMenu, writeClipboard } from './ContextMenu'
@@ -127,8 +128,13 @@ export function TerminalPane({
     if (info.termId !== null) void api.terminalRedraw(info.termId)
   }, [info.termId])
 
+  // Typing goes here as soon as it's the pane in view. On the next frame: the
+  // click that changed the tab would otherwise take the focus back.
   useEffect(() => {
-    if (focused) box.current?.focus({ preventScroll: true })
+    if (!focused) return
+    box.current?.focus({ preventScroll: true })
+    const frame = requestAnimationFrame(() => box.current?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
   }, [focused, info.termId])
 
   const send = (data: string) => {
@@ -170,7 +176,7 @@ export function TerminalPane({
       { label: 'Police plus petite (Ctrl −)', onClick: () => zoom(-1) },
       { label: 'Taille normale (Ctrl 0)', onClick: () => setFontSize(null) },
       'separator',
-      { label: 'Ouvrir dans un terminal externe', onClick: external },
+      { label: 'Ouvrir un terminal externe', onClick: external },
       { label: 'Fermer', onClick: () => closePane(info.id), danger: true },
     ])
   }
@@ -269,7 +275,15 @@ export function TerminalPane({
             <div className="term-row" key={row} style={{ height: LINE_HEIGHT }}>
               {runs.map((run, index) => (
                 <span key={index} style={runStyle(run)}>
-                  {run.t}
+                  {pieces(run.t, ((run.f ?? 0) & 128) !== 0).map((piece, at) =>
+                    piece.cells === undefined ? (
+                      piece.text
+                    ) : (
+                      <span key={at} className="term-held" style={{ width: piece.cells * width }}>
+                        {piece.text}
+                      </span>
+                    ),
+                  )}
                 </span>
               ))}
             </div>

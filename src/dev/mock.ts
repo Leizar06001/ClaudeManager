@@ -26,6 +26,7 @@ const hosts: RemoteHost[] = [
     sshHost: null,
     tunnelPort: null,
     wslDistro: null,
+    icon: 'cpu',
   },
   {
     id: 'h2',
@@ -43,6 +44,7 @@ const hosts: RemoteHost[] = [
     sshHost: null,
     tunnelPort: null,
     wslDistro: null,
+    icon: 'cloud',
   },
 ]
 
@@ -319,13 +321,24 @@ const claudeSettings: Record<string, { model: string | null; efforts: Record<str
 
 let stateLooks = 0
 
-let settings = { theme: 'system', refreshSeconds: 5, autoUpdate: true, defaultSshKey: null, sshAcceptNewHostKeys: true, sessionClick: 'window', notify: true, favorites: [{ id: 'f1', name: 'Parser', hostId: 'h1', account: 'default', cwd: '/home/alex/projets/parser', trustFolder: true }], defaultModel: null, defaultEffort: null, activityHooks: true }
+let settings = { theme: 'system', refreshSeconds: 5, autoUpdate: true, defaultSshKey: null, sshAcceptNewHostKeys: true, sessionClick: 'window', terminalOpen: 'app', terminalReuse: true, notify: true, favorites: [{ id: 'f1', name: 'Parser', hostId: 'h1', account: 'default', cwd: '/home/alex/projets/parser', trustFolder: true }], defaultModel: null, defaultEffort: null }
 
 function reply(cmd: string, args: Record<string, unknown>): unknown {
   const key = `${args.hostId}/${args.account}`
   switch (cmd) {
     case 'hosts_list':
-      return hosts
+      // Copies, as from the real app: a change then shows as new data.
+      return structuredClone(hosts)
+    case 'host_set_icon': {
+      const host = hosts.find((candidate) => candidate.id === args.hostId)!
+      host.icon = args.icon as string
+      return structuredClone(host)
+    }
+    case 'account_set_color': {
+      const host = hosts.find((candidate) => candidate.id === args.hostId)!
+      host.profiles = { ...host.profiles, [args.account as string]: { color: (args.color as string).toLowerCase() } }
+      return structuredClone(host)
+    }
     case 'host_info':
       return {
         hostname: 'atelier',
@@ -521,6 +534,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         lastGoodAddress: '127.0.0.1:7443',
         profiles: {},
         wslDistro: args.distro as string,
+        icon: null,
       }
       hosts.push(host)
       return host
@@ -624,11 +638,6 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         tagged: (args.tags as { name: string }[]).map((tag) => tag.name),
         errors: [],
       }
-    case 'claude_hooks_set': {
-      const names = (args.accounts as string[] | null) ?? Object.keys(claudeSettings)
-      for (const name of names) claudeSettings[name] = { ...claudeSettings[name], activity: args.enabled as boolean }
-      return Object.fromEntries(names.map((name) => [name, claudeSettings[name]]))
-    }
     case 'claude_settings_get':
       if (!answers(args.hostId)) throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
       return claudeSettings

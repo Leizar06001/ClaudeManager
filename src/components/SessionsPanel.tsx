@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { AppWindow, Archive, CircleStop, Eye, Globe, Pencil, Play, RotateCw, SquareTerminal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { api, errorMessage, type LaunchResult, type RemoteHost, type RemoteSession, tmuxAttach } from '../api'
+import { api, errorMessage, type LaunchResult, type RemoteHost, type RemoteSession, type Settings, tmuxAttach } from '../api'
 import type { OpenWindow } from './AccountView'
 import { markSeen } from '../activity'
 import { ActivityBadge, useRowAttention } from './ActivityBadge'
@@ -14,6 +14,7 @@ import { useFavorites } from '../favorites'
 import { useRefreshInterval, useSettings } from '../settings'
 import { ask, askText } from '../dialogs'
 import { openInApp } from '../terminal/store'
+import { hasTerminal, terminalButtonLabel, type TerminalWhere } from '../terminal/open'
 
 export function sessionTitle(session: RemoteSession): string {
   return session.title ?? session.lastPrompt ?? session.id.slice(0, 8)
@@ -27,11 +28,23 @@ export function sessionTitle(session: RemoteSession): string {
 export function clickAction(
   session: RemoteSession,
   serverTmux: string | undefined,
-  setting: 'window' | 'ssh' | 'none',
-): 'window' | 'ssh' | null {
+  setting: Settings['sessionClick'],
+  terminal: TerminalWhere = 'app',
+): 'window' | 'ssh' | 'external' | null {
   if (setting === 'none' || !session.window) return null
+  if (setting === 'external') return 'external'
+  if (setting === 'ssh') return 'ssh'
   const own = serverTmux !== undefined && session.window.session === serverTmux
-  return setting === 'window' && own ? 'window' : 'ssh'
+  // A window the app can't show: a terminal, where the terminal button opens it.
+  return own ? 'window' : terminal === 'external' ? 'external' : 'ssh'
+}
+
+/** A row's help, from what its click does. */
+export function clickTitle(click: ReturnType<typeof clickAction>): string | undefined {
+  if (click === 'window') return 'Clic : afficher la fenêtre'
+  if (click === 'ssh') return 'Clic : ouvrir un terminal'
+  if (click === 'external') return 'Clic : ouvrir un terminal externe'
+  return undefined
 }
 
 /** A click that should open the session: not on a button, not ending a text selection. */
@@ -180,7 +193,8 @@ function SessionRow({
   const menu = useContextMenu()
   const bridge = session.bridgeSessionId
   const favorites = useFavorites()
-  const onClick = clickAction(session, serverTmux, useSettings().settings.sessionClick)
+  const { settings } = useSettings()
+  const onClick = clickAction(session, serverTmux, settings.sessionClick, settings.terminalOpen)
 
   const attention = useRowAttention(ids.hostId, session.id)
   // Opening a session is looking at it: its "a fini" goes.
@@ -197,9 +211,15 @@ function SessionRow({
     seen()
     return session.window && onOpenWindow({ window: session.window, title })
   }
-  const ssh = () => {
+  const from = { account: ids.account, sessionId: session.id }
+  // `reuse`: to the app's tab already on it, when there's one.
+  const ssh = (reuse: boolean) => {
     seen()
-    if (session.window) openInApp(ids.hostId, title, tmuxAttach(session.window), { account: ids.account, sessionId: session.id })
+    if (session.window) openInApp(ids.hostId, title, tmuxAttach(session.window), from, reuse)
+  }
+  const external = () => {
+    seen()
+    return session.window && action.run('ssh', () => api.openTerminal(ids.hostId, tmuxAttach(session.window!)))
   }
   const restart = async () =>
     afterLaunch(await action.run('restart', () => api.sessionRestart({ ...s, trustFolder: false })), title)
@@ -224,9 +244,10 @@ function SessionRow({
       bridge ? { label: 'Ouvrir sur claude.ai', onClick: openWeb } : null,
       bridge ? { label: "Ouvrir dans l'app Claude", onClick: openApp } : null,
       ownWindow ? { label: 'Afficher la fenêtre', onClick: showWindow } : null,
-      session.window ? { label: 'Ouvrir dans un terminal', onClick: ssh } : null,
+      session.window ? { label: 'Ouvrir un terminal', onClick: () => ssh(true) } : null,
+      hasTerminal(ids.hostId, session.window, from) ? { label: 'Ouvrir un nouveau terminal', onClick: () => ssh(false) } : null,
       session.window
-        ? { label: 'Ouvrir dans un terminal externe', onClick: () => action.run('ssh', () => api.openTerminal(ids.hostId, tmuxAttach(session.window!))) }
+        ? { label: 'Ouvrir un terminal externe', onClick: external }
         : null,
       'separator',
       session.running && !session.served ? { label: 'Redémarrer', onClick: restart, disabled: busy } : null,
@@ -256,13 +277,11 @@ function SessionRow({
       onClick={(event) => {
         if (!isRowClick(event)) return
         if (onClick === 'window') showWindow()
-        else if (onClick === 'ssh') void ssh()
+        else if (onClick === 'ssh') ssh(true)
+        else if (onClick === 'external') void external()
       }}
     >
-      <td
-        className="grow"
-        title={onClick === 'window' ? 'Clic : afficher la fenêtre' : onClick === 'ssh' ? 'Clic : ouvrir dans un terminal' : undefined}
-      >
+      <td className="grow" title={clickTitle(onClick)}>
         <div className="title-line">
           <strong>{title}</strong>
           {session.running && <Badge tone="ok">en cours</Badge>}
@@ -297,9 +316,9 @@ function SessionRow({
             label={
               foreignWindow
                 ? "SSH : lancée à la main, le serveur n'affiche pas sa fenêtre. Redémarre-la depuis l'app pour la voir ici."
-                : 'SSH : ouvrir la fenêtre dans un terminal'
+                : terminalButtonLabel(settings.terminalOpen)
             }
-            onClick={ssh}
+            onClick={() => (settings.terminalOpen === 'external' ? void external() : ssh(settings.terminalReuse))}
           />
         )}
         {session.running ? (

@@ -27,6 +27,8 @@ export interface RemoteHost {
   tunnelPort: number | null
   /** A WSL distribution on this PC, reached on 127.0.0.1 and through wsl.exe instead of ssh. */
   wslDistro: string | null
+  /** Its icon, a name from src/hostIcons.ts (null: none yet). */
+  icon: string | null
 }
 
 export interface SshKey {
@@ -60,12 +62,16 @@ export interface Settings {
   autoUpdate: boolean
   defaultSshKey: string | null
   sshAcceptNewHostKeys: boolean
-  sessionClick: 'window' | 'ssh' | 'none'
+  /** `ssh`: the app's terminal; `external`: the computer's own. */
+  sessionClick: 'window' | 'ssh' | 'external' | 'none'
+  /** Where a session's terminal button opens it. */
+  terminalOpen: 'app' | 'external'
+  /** The terminal button goes to the tab already on the session. */
+  terminalReuse: boolean
   notify: boolean
   favorites: Favorite[]
   defaultModel: string | null
   defaultEffort: string | null
-  activityHooks: boolean
 }
 
 /** An account's settings.json: model, and effort per model id. */
@@ -432,6 +438,7 @@ export const api = {
   serverUpdate: (hostId: string) => invoke<string>('server_update', { hostId }),
   pairingCodeOverSsh: (user: string | null, host: string) => invoke<string>('pairing_code_over_ssh', { user, host }),
   hostRename: (hostId: string, label: string) => invoke<RemoteHost>('host_rename', { hostId, label }),
+  hostSetIcon: (hostId: string, icon: string) => invoke<RemoteHost>('host_set_icon', { hostId, icon }),
   hostRemove: (hostId: string) => invoke<void>('host_remove', { hostId }),
   hostSetSshUser: (hostId: string, user: string | null) => invoke<RemoteHost>('host_set_ssh_user', { hostId, user }),
   hostInfo: (hostId: string) => invoke<HostInfo>('host_info', { hostId }),
@@ -518,8 +525,6 @@ export const api = {
     effort: string | null
     effortModels: string[]
   }) => invoke<Record<string, ClaudeSettings>>('claude_settings_set', a),
-  claudeHooksSet: (a: { hostId: string; accounts: string[] | null; enabled: boolean }) =>
-    invoke<Record<string, ClaudeSettings>>('claude_hooks_set', a),
   hostLimits: (hostId: string) => invoke<Record<string, AccountLimits>>('host_limits', { hostId }),
   hostHealth: (hostId: string) => invoke<Health>('host_health', { hostId }),
   /** What Claude does, as the server sees it (0.11.0-cm.4): the hooks' states, and Claude Code's own per account. */

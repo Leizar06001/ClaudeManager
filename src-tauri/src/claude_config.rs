@@ -78,18 +78,6 @@ pub fn set_command(
     Ok(words.join(" "))
 }
 
-/// Adds (or removes) Claude Manager's activity hooks in the accounts.
-pub fn hooks_command(enabled: bool, accounts: &[(String, String)]) -> AppResult<String> {
-    let mut words = vec![
-        "python3".to_owned(),
-        "-".to_owned(),
-        "hooks".to_owned(),
-        (if enabled { "on" } else { "off" }).to_owned(),
-    ];
-    words.extend(account_words(accounts)?);
-    Ok(words.join(" "))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,7 +104,6 @@ mod tests {
             "python3 - set '-' '-' '' 'default=/home/alex/.claude'"
         );
         assert_eq!(get_command(&accounts()).unwrap(), "python3 - get 'default=/home/alex/.claude'");
-        assert_eq!(hooks_command(true, &accounts()).unwrap(), "python3 - hooks on 'default=/home/alex/.claude'");
     }
 
     #[test]

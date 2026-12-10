@@ -197,6 +197,8 @@ fn flags(cell: Flags) -> u8 {
         (Flags::DIM, 16),
         (Flags::INVERSE, 32),
         (Flags::HIDDEN, 64),
+        // Takes two cells: the page draws it that wide, whatever the font.
+        (Flags::WIDE_CHAR, 128),
     ] {
         if cell.intersects(flag) {
             out |= bit;

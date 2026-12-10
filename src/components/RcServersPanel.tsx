@@ -8,9 +8,10 @@ import { useContextMenu } from './ContextMenu'
 import { IconButton } from './IconButton'
 import { FolderDialog } from './FolderDialog'
 import { Badge, ErrorText, shortPath, useAction } from './ui'
-import { useRefreshInterval } from '../settings'
+import { useRefreshInterval, useSettings } from '../settings'
 import { ask } from '../dialogs'
 import { openInApp } from '../terminal/store'
+import { hasTerminal, openWindowTerminal, terminalButtonLabel } from '../terminal/open'
 
 /** `claude remote-control` servers: they let the Claude apps start new sessions in a folder. */
 export function RcServersPanel({
@@ -22,6 +23,7 @@ export function RcServersPanel({
   account: string
   onOpenWindow: (window: OpenWindow) => void
 }) {
+  const { settings } = useSettings()
   const ids = { hostId: host.id, account }
   const refresh = useRefreshInterval()
   const servers = useQuery({
@@ -64,10 +66,13 @@ export function RcServersPanel({
                     server.environmentUrl ? { label: 'Ouvrir sur claude.ai', onClick: () => api.openClaudeUrl(server.environmentUrl!) } : null,
                     server.window ? { label: 'Afficher la fenêtre', onClick: () => onOpenWindow({ window: server.window!, title }) } : null,
                     server.window
-                      ? { label: 'Ouvrir dans un terminal', onClick: () => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!), { account: ids.account }) }
+                      ? { label: 'Ouvrir un terminal', onClick: () => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!), { account: ids.account }, true) }
+                      : null,
+                    hasTerminal(host.id, server.window)
+                      ? { label: 'Ouvrir un nouveau terminal', onClick: () => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!), { account: ids.account }) }
                       : null,
                     server.window
-                      ? { label: 'Ouvrir dans un terminal externe', onClick: () => action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(server.window!))) }
+                      ? { label: 'Ouvrir un terminal externe', onClick: () => action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(server.window!))) }
                       : null,
                     { label: 'Arrêter…', onClick: stop, danger: true, disabled: action.busy !== null },
                     'separator',
@@ -100,8 +105,12 @@ export function RcServersPanel({
                     <IconButton
                       icon={SquareTerminal}
                       tone="window"
-                      label="Terminal : la fenêtre dans un terminal de l’app"
-                      onClick={() => openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(server.window!), { account: ids.account })}
+                      label={terminalButtonLabel(settings.terminalOpen)}
+                      onClick={() =>
+                        void action.run('ssh', async () =>
+                          openWindowTerminal(settings.terminalOpen, host.id, `${host.label} · ${title}`, server.window!, { account: ids.account }, settings.terminalReuse),
+                        )
+                      }
                     />
                   )}
                   <IconButton icon={CircleStop} tone="stop" label="Arrêter le serveur" disabled={action.busy !== null} onClick={stop} />

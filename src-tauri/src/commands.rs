@@ -198,6 +198,12 @@ pub fn host_rename(host_id: String, label: String) -> AppResult<RemoteHost> {
     remote::rename(&list()?, &host_id, &label)
 }
 
+/// The icon the app shows for the host: a name from the app's list.
+#[tauri::command]
+pub fn host_set_icon(host_id: String, icon: String) -> AppResult<RemoteHost> {
+    remote::set_icon(&list()?, &host_id, &icon)
+}
+
 #[tauri::command]
 pub fn host_set_ssh_user(host_id: String, user: Option<String>) -> AppResult<RemoteHost> {
     remote::set_ssh_user(&list()?, &host_id, user.as_deref())
@@ -827,28 +833,6 @@ pub async fn claude_settings_set(
         }
     }
     let command = claude_config::set_command(model.as_deref(), effort.as_deref(), &effort_models, &dirs)?;
-    Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
-}
-
-/// Adds (or removes) the hooks that tell the app when Claude works, is done
-/// or asks something, in `accounts` (every account of the host when `None`).
-#[tauri::command]
-pub async fn claude_hooks_set(
-    host_id: String,
-    accounts: Option<Vec<String>>,
-    enabled: bool,
-) -> AppResult<serde_json::Value> {
-    let list = list()?;
-    let change = serde_json::json!({ "accounts": accounts, "enabled": enabled });
-    match remote::set_claude_hooks(&list, secrets::store(), &host_id, &change).await {
-        Err(err) if remote::missing_route(&err) => {}
-        done => return done,
-    }
-    let mut dirs = account_dirs(&list, &host_id).await?;
-    if let Some(names) = &accounts {
-        dirs.retain(|(name, _)| names.contains(name));
-    }
-    let command = claude_config::hooks_command(enabled, &dirs)?;
     Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
 }
 

@@ -59,6 +59,10 @@ pub struct RemoteHost {
     /// `wsl.exe` where other hosts take ssh.
     #[serde(default)]
     pub wsl_distro: Option<String>,
+    /// The icon the app shows for it: a name from the app's own list, one
+    /// picked when the host is added (`None` for hosts paired before).
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// How ssh gets into a host.
@@ -208,7 +212,32 @@ mod tests {
             ssh_host: None,
             tunnel_port: None,
             wsl_distro: None,
+            icon: None,
         }
+    }
+
+    #[test]
+    fn sets_an_icon_by_name_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let list = HostList::at(dir.path().join("remote-hosts.json"));
+        list.add(host("a")).unwrap();
+        let set_icon = super::super::set_icon;
+        assert_eq!(set_icon(&list, "a", "hard-drive").unwrap().icon.as_deref(), Some("hard-drive"));
+        assert_eq!(list.find("a").unwrap().icon.as_deref(), Some("hard-drive"));
+        let long = "x".repeat(33);
+        for bad in ["", "Server", "../x", "a b", long.as_str()] {
+            assert!(set_icon(&list, "a", bad).is_err(), "{bad:?}");
+        }
+        assert!(set_icon(&list, "nope", "server").is_err());
+        assert_eq!(list.find("a").unwrap().icon.as_deref(), Some("hard-drive"));
+    }
+
+    #[test]
+    fn hosts_saved_before_icons_load_without_one() {
+        let mut saved = serde_json::to_value(host("a")).unwrap();
+        saved.as_object_mut().unwrap().remove("icon");
+        let host: RemoteHost = serde_json::from_value(saved).unwrap();
+        assert_eq!(host.icon, None);
     }
 
     #[test]

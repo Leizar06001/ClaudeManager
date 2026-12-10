@@ -41,8 +41,6 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
   const [applied, setApplied] = useState<{ text: string; errors: string[] } | null>(null)
 
   const [tailscaleOpen, setTailscaleOpen] = useState(false)
-  const [hooksBusy, setHooksBusy] = useState(false)
-  const [hooksResult, setHooksResult] = useState<{ text: string; errors: boolean } | null>(null)
   const [tested, setTested] = useState<string | null>(null)
 
   async function testNotification() {
@@ -52,35 +50,6 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
         ? 'Notification envoyée. Rien ne s’affiche ? Regarde les réglages de notifications du système (mode Ne pas déranger, Claude Manager autorisé).'
         : 'Le système refuse les notifications de Claude Manager : autorise-les dans ses réglages de notifications.',
     )
-  }
-
-  async function hooksAll(enabled: boolean) {
-    if (!enabled && !await ask('Retirer le suivi de tous les comptes ? L’app ne saura plus quand Claude a fini ou pose une question.'))
-      return
-    setHooksBusy(true)
-    setHooksResult(null)
-    const results = await Promise.allSettled(hosts.map((host) => api.claudeHooksSet({ hostId: host.id, accounts: null, enabled })))
-    let done = 0
-    const errors: string[] = []
-    results.forEach((result, index) => {
-      const label = hosts[index].label
-      if (result.status === 'rejected') return errors.push(`${label} : ${errorMessage(result.reason)}`)
-      for (const [account, value] of Object.entries(result.value)) {
-        if ('error' in value) errors.push(`${label} · ${account} : ${value.error}`)
-        else done += 1
-      }
-    })
-    await queryClient.invalidateQueries({ queryKey: ['claudeSettings'] })
-    setHooksResult({
-      text: [
-        enabled
-          ? `Suivi installé sur ${done} compte(s). Pour les sessions déjà ouvertes : redémarre-les (« Tout redémarrer » ou ⟳).`
-          : `Suivi retiré de ${done} compte(s).`,
-        ...errors,
-      ].join(' '),
-      errors: errors.length > 0,
-    })
-    setHooksBusy(false)
   }
 
   async function applyAll() {
@@ -147,12 +116,47 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
             ))}
           </div>
         </Row>
-        <Row label="Clic sur une session" help="Ce que fait un clic sur une ligne de session, aussi dans Remote Control. Une session lancée à la main s’ouvre toujours dans un terminal.">
+        <Row label="Clic sur une session" help="Ce que fait un clic sur une ligne de session, aussi dans le tableau de bord. Une session lancée à la main s’ouvre dans un terminal, là où l’ouvre son bouton terminal.">
           <select value={settings.sessionClick} onChange={(e) => set({ sessionClick: e.target.value as Settings['sessionClick'] })}>
             <option value="window">Afficher la fenêtre</option>
-            <option value="ssh">Ouvrir dans un terminal</option>
+            <option value="ssh">Ouvrir un terminal</option>
+            <option value="external">Ouvrir un terminal externe</option>
             <option value="none">Rien</option>
           </select>
+        </Row>
+        <Row
+          label="Bouton terminal d’une session"
+          help="Où l’icône terminal d’une session l’ouvre : dans un terminal de l’app, ou dans le terminal de l’ordinateur. Le clic droit propose toujours les deux."
+        >
+          <div className="segmented">
+            {(
+              [
+                ['app', 'Dans l’app'],
+                ['external', 'Terminal externe'],
+              ] as [Settings['terminalOpen'], string][]
+            ).map(([value, label]) => (
+              <button key={value} type="button" className={settings.terminalOpen === value ? 'active' : ''} onClick={() => set({ terminalOpen: value })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row
+          label="Session déjà ouverte dans un terminal"
+          help="Ce que fait le bouton terminal quand un onglet montre déjà la session : y aller, ou en ouvrir un autre. Un clic sur la session va toujours à l’onglet déjà ouvert ; le clic droit propose « Ouvrir un nouveau terminal »."
+        >
+          <div className="segmented">
+            {(
+              [
+                [true, 'Aller à l’onglet ouvert'],
+                [false, 'Ouvrir un nouvel onglet'],
+              ] as [boolean, string][]
+            ).map(([value, label]) => (
+              <button key={label} type="button" className={settings.terminalReuse === value ? 'active' : ''} onClick={() => set({ terminalReuse: value })}>
+                {label}
+              </button>
+            ))}
+          </div>
         </Row>
         <Row label="Actualisation des sessions" help="À quelle fréquence l’app redemande l’état des sessions aux machines.">
           <select value={settings.refreshSeconds} onChange={(e) => set({ refreshSeconds: Number(e.target.value) })}>
@@ -214,29 +218,7 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
       {tailscaleOpen && <TailscaleDialog hosts={hosts} onClose={() => setTailscaleOpen(false)} />}
 
       <section className="card">
-        <h3>Suivi de Claude et notifications</h3>
-        <Row
-          label="Suivre aussi les sessions lancées à la main"
-          help="Les sessions lancées depuis l’app sont suivies d’office (serveur 0.11.0-cm.4 ou plus récent) : l’app sait quand Claude a fini ou pose une question. Pour celles que tu lances toi-même dans un terminal de la machine, ou avec un serveur plus ancien, un petit hook dans chaque compte le dit. Tes autres hooks sont conservés ; les sessions déjà ouvertes en profitent à leur prochain redémarrage."
-        >
-          <span className="inline-form">
-            <button type="button" onClick={() => hooksAll(true)} disabled={hooksBusy || hosts.length === 0}>
-              {hooksBusy ? 'Installation…' : 'Installer sur tous les comptes'}
-            </button>
-            <button type="button" onClick={() => hooksAll(false)} disabled={hooksBusy || hosts.length === 0}>
-              Retirer
-            </button>
-          </span>
-        </Row>
-        {hooksResult && <p className={hooksResult.errors ? 'callout warn' : 'small muted'}>{hooksResult.text}</p>}
-        <Row label="Sur les nouveaux comptes et machines" help="L’installer dans les comptes créés depuis l’app, et dans tous les comptes d’une machine qu’on vient d’appairer.">
-          <input
-            type="checkbox"
-            className="toggle"
-            checked={settings.activityHooks}
-            onChange={(e) => set({ activityHooks: e.target.checked })}
-          />
-        </Row>
+        <h3>Notifications</h3>
         <Row
           label="Notifications système"
           help="Quand Claude a fini ou attend ta réponse, quand une session s’arrête ou perd Remote Control, sur toutes les machines. Pas pour la fenêtre que tu as sous les yeux."
@@ -287,7 +269,7 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
         {(
           [
             [`${MOD} K`, 'Aller à une page, une machine, un compte, une session ou un favori'],
-            [`${MOD} 1`, 'Remote Control'],
+            [`${MOD} 1`, 'Tableau de bord'],
             [`${MOD} 2`, 'Usage'],
             [`${MOD} ,`, 'Paramètres'],
             [`${MOD} N`, 'Appairer une machine'],

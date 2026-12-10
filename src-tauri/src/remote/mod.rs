@@ -155,6 +155,8 @@ pub async fn pair(
             Some(wsl) => Some(wsl.distro.clone()),
             None => existing.as_ref().and_then(|host| host.wsl_distro.clone()),
         },
+        // Pairing again keeps its icon too.
+        icon: existing.as_ref().and_then(|host| host.icon.clone()),
     };
     // A tunnel opened for an earlier pairing goes to an old address.
     crate::tunnel::close(&candidate.id);
@@ -240,6 +242,18 @@ pub fn rename(list: &HostList, host_id: &str, label: &str) -> AppResult<RemoteHo
         ));
     }
     list.update(host_id, |host| host.label = label.to_owned())
+}
+
+/// Give a host its icon. The app owns the list of names: only their shape is
+/// checked here (`server`, `hard-drive`…).
+pub fn set_icon(list: &HostList, host_id: &str, icon: &str) -> AppResult<RemoteHost> {
+    let name = !icon.is_empty()
+        && icon.len() <= 32
+        && icon.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !name {
+        return Err(AppError::Validation(format!("{icon:?} isn't an icon name")));
+    }
+    list.update(host_id, |host| host.icon = Some(icon.to_owned()))
 }
 
 /// Set (or, with `None` or blank, clear) the user "Open in SSH" logs in as.
@@ -945,16 +959,6 @@ pub async fn set_claude_settings(
     put(list, secrets, host_id, "/v1/cm/claude-settings", change).await
 }
 
-/// Add or remove the activity hooks in accounts' settings.json.
-pub async fn set_claude_hooks(
-    list: &HostList,
-    secrets: &dyn SecretStore,
-    host_id: &str,
-    change: &serde_json::Value,
-) -> AppResult<serde_json::Value> {
-    put(list, secrets, host_id, "/v1/cm/claude-settings/hooks", change).await
-}
-
 /// The computers paired with the host.
 pub async fn clients(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -> AppResult<Vec<cm::PairedClient>> {
     get(list, secrets, host_id, "/v1/cm/clients", &[]).await
@@ -1075,6 +1079,38 @@ fn login_segment(login_id: &str) -> AppResult<&str> {
 
 #[cfg(test)]
 mod tests {
+    /// Against this PC's paired WSL machines, as the app asks them (`--ignored`).
+    #[test]
+    #[ignore]
+    fn real_wsl_machines_list_their_sessions() {
+        let list = super::hosts::HostList::default_list().unwrap();
+        // The OS store, not the test's empty one.
+        let os = super::secrets::OsStore::default();
+        let store: &dyn super::secrets::SecretStore = &os;
+        tauri::async_runtime::block_on(async {
+            for host in list.load().unwrap().into_iter().filter(|host| host.wsl_distro.is_some()) {
+                println!("WSL host {}", host.label);
+                match super::accounts(&list, store, &host.id).await {
+                    Err(err) => println!("  accounts: ERROR {err:?}"),
+                    Ok(accounts) => {
+                        for account in accounts {
+                            match super::sessions(&list, store, &host.id, &account.name).await {
+                                Err(err) => println!("  {}: ERROR {err:?}", account.name),
+                                Ok(sessions) => println!(
+                                    "  {}: {} sessions, {} running, {} with Remote Control",
+                                    account.name,
+                                    sessions.len(),
+                                    sessions.iter().filter(|session| session.running).count(),
+                                    sessions.iter().filter(|session| session.remote_control).count()
+                                ),
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     #[test]
     fn installs_the_server_version_the_app_knows() {
         let script = include_str!("../../../scripts/install-linux.sh");

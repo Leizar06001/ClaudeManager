@@ -21,8 +21,14 @@ pub struct Settings {
     /// Trust a host's key the first time ssh sees it, rather than asking
     /// (it still refuses one that changed).
     pub ssh_accept_new_host_keys: bool,
-    /// What a click on a session does: `window`, `ssh` or `none`.
+    /// What a click on a session does: `window`, `ssh` (the app's
+    /// terminal), `external` (the computer's own) or `none`.
     pub session_click: String,
+    /// Where a session's terminal button opens it: `app` or `external`.
+    pub terminal_open: String,
+    /// The terminal button goes to the app's tab already on the session,
+    /// rather than opening another.
+    pub terminal_reuse: bool,
     /// System notifications when a session asks something, stops, or
     /// loses Remote Control.
     pub notify: bool,
@@ -32,8 +38,6 @@ pub struct Settings {
     pub default_model: Option<String>,
     /// The effort new accounts start with (`None`: Claude Code's default).
     pub default_effort: Option<String>,
-    /// Install the activity hooks in accounts created from the app.
-    pub activity_hooks: bool,
 }
 
 /// A folder on a host, to start a session in for an account.
@@ -58,11 +62,12 @@ impl Default for Settings {
             default_ssh_key: None,
             ssh_accept_new_host_keys: true,
             session_click: "window".into(),
+            terminal_open: "app".into(),
+            terminal_reuse: true,
             notify: true,
             favorites: Vec::new(),
             default_model: None,
             default_effort: None,
-            activity_hooks: true,
         }
     }
 }
@@ -85,8 +90,11 @@ pub fn save(settings: &Settings) -> AppResult<Settings> {
     if !matches!(settings.theme.as_str(), "system" | "light" | "dark") {
         settings.theme = "system".into();
     }
-    if !matches!(settings.session_click.as_str(), "window" | "ssh" | "none") {
+    if !matches!(settings.session_click.as_str(), "window" | "ssh" | "external" | "none") {
         settings.session_click = "window".into();
+    }
+    if !matches!(settings.terminal_open.as_str(), "app" | "external") {
+        settings.terminal_open = "app".into();
     }
     if settings.default_ssh_key.as_deref().is_some_and(|key| key.trim().is_empty()) {
         settings.default_ssh_key = None;

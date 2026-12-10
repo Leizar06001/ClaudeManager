@@ -7,13 +7,14 @@ import { markSeen, shownActivity, useActivityVersion } from '../activity'
 import { useRefreshInterval, useSettings } from '../settings'
 import { useContextMenu } from './ContextMenu'
 import { IconButton } from './IconButton'
-import { clickAction, isRowClick, sessionTitle } from './SessionsPanel'
+import { clickAction, clickTitle, isRowClick, sessionTitle } from './SessionsPanel'
 import { ActivityBadge } from './ActivityBadge'
 import { Badge, ErrorText, shortPath, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
 import { HostBadges } from './HostBadges'
 import type { Selection } from '../App'
 import { openInApp } from '../terminal/store'
+import { hasTerminal, terminalButtonLabel } from '../terminal/open'
 
 interface Row {
   host: RemoteHost
@@ -29,7 +30,11 @@ interface Shown {
   title: string
 }
 
-/** Every session with Remote Control connected, on every host, grouped by Claude account. */
+/** How the dashboard groups its sessions, kept between runs. */
+type GroupBy = 'host' | 'account'
+const GROUP_KEY = 'dashboardGroupBy'
+
+/** Every session with Remote Control connected, on every host, grouped by host or by Claude account. */
 export function Overview({
   hosts,
   onPair,
@@ -43,6 +48,11 @@ export function Overview({
   const { settings } = useSettings()
   const action = useAction()
   const [shown, setShown] = useState<Shown | null>(null)
+  const [groupBy, setGroupByState] = useState<GroupBy>(() => (localStorage.getItem(GROUP_KEY) === 'account' ? 'account' : 'host'))
+  const setGroupBy = (next: GroupBy) => {
+    localStorage.setItem(GROUP_KEY, next)
+    setGroupByState(next)
+  }
   const accountsRefresh = useRefreshInterval(3)
   const sessionsRefresh = useRefreshInterval(2)
   const accountQueries = useQueries({
@@ -76,11 +86,11 @@ export function Overview({
       .filter((session) => session.remoteControl || session.remoteControlConnecting)
       .map((session) => ({ host, account, session, serverTmux })),
   )
+  // By machine (in the sidebar's order), or by Claude account (its e-mail: the same account on several machines is one group).
+  const groupKey = (row: Row) =>
+    groupBy === 'host' ? row.host.id : (row.account.account?.email ?? `${row.account.name} (${row.host.label})`)
   const groups = new Map<string, Row[]>()
-  for (const row of rows) {
-    const key = row.account.account?.email ?? `${row.account.name} (${row.host.label})`
-    groups.set(key, [...(groups.get(key) ?? []), row])
-  }
+  for (const row of rows) groups.set(groupKey(row), [...(groups.get(groupKey(row)) ?? []), row])
   // A stopped WSL machine isn't unreachable: its badge starts it.
   const offline = hosts.filter((_, index) => accountQueries[index]?.isError && !isWslStopped(accountQueries[index]?.error))
   useSeenOnLeaveAll(rows.map(({ host, session }) => [host.id, session.id] as const))
@@ -101,8 +111,20 @@ export function Overview({
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Remote Control</h1>
-          <p className="muted">Les sessions connectées en ce moment, sur toutes les machines, par compte Claude.</p>
+          <h1>Tableau de bord</h1>
+          <p className="muted">Les sessions connectées à Remote Control en ce moment, sur toutes les machines.</p>
+        </div>
+        <div className="segmented" role="group" aria-label="Regrouper les sessions">
+          {(
+            [
+              ['host', 'Par machine'],
+              ['account', 'Par compte Claude'],
+            ] as [GroupBy, string][]
+          ).map(([value, label]) => (
+            <button key={value} type="button" className={groupBy === value ? 'active' : ''} aria-pressed={groupBy === value} onClick={() => setGroupBy(value)}>
+              {label}
+            </button>
+          ))}
         </div>
       </header>
       {offline.length > 0 && (
@@ -110,9 +132,16 @@ export function Overview({
       )}
       <ErrorText error={action.error} />
       {groups.size === 0 && <p className="muted">Aucune session connectée.</p>}
-      {[...groups.entries()].map(([email, group]) => (
-        <section className="card" key={email}>
-          <h3>{email}</h3>
+      {[...groups.entries()].map(([key, group]) => (
+        <section className="card" key={`${groupBy}:${key}`}>
+          {groupBy === 'host' ? (
+            <h3 className="row">
+              <span>{group[0].host.label}</span>
+              <HostBadges host={group[0].host} onSelect={onSelect} />
+            </h3>
+          ) : (
+            <h3>{key}</h3>
+          )}
           <table className="table">
             <tbody>
               {group.map(({ host, account, session, serverTmux }) => {
@@ -122,11 +151,17 @@ export function Overview({
                   markSeen(host.id, session.id)
                   return session.window && setShown({ host, account: account.name, window: session.window, title })
                 }
-                const ssh = () => {
+                const from = { account: account.name, sessionId: session.id }
+                // `reuse`: to the app's tab already on it, when there's one.
+                const ssh = (reuse: boolean) => {
                   markSeen(host.id, session.id)
-                  if (session.window) openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window), { account: account.name, sessionId: session.id })
+                  if (session.window) openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window), from, reuse)
                 }
-                const click = clickAction(session, serverTmux, settings.sessionClick)
+                const external = () => {
+                  markSeen(host.id, session.id)
+                  return session.window && action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(session.window!)))
+                }
+                const click = clickAction(session, serverTmux, settings.sessionClick, settings.terminalOpen)
                 return (
                   <tr
                     key={`${host.id}/${session.id}`}
@@ -134,7 +169,8 @@ export function Overview({
                     onClick={(event) => {
                       if (!isRowClick(event)) return
                       if (click === 'window') showWindow()
-                      else if (click === 'ssh') void ssh()
+                      else if (click === 'ssh') ssh(true)
+                      else if (click === 'external') void external()
                     }}
                     onContextMenu={(event) =>
                       menu.open(event, [
@@ -143,9 +179,10 @@ export function Overview({
                         session.bridgeSessionId ? { label: 'Ouvrir sur claude.ai', onClick: () => api.openInClaude(session.bridgeSessionId!, false) } : null,
                         session.bridgeSessionId ? { label: "Ouvrir dans l'app Claude", onClick: () => api.openInClaude(session.bridgeSessionId!, true) } : null,
                         own ? { label: 'Afficher la fenêtre', onClick: showWindow } : null,
-                        session.window ? { label: 'Ouvrir dans un terminal', onClick: ssh } : null,
+                        session.window ? { label: 'Ouvrir un terminal', onClick: () => ssh(true) } : null,
+                        hasTerminal(host.id, session.window, from) ? { label: 'Ouvrir un nouveau terminal', onClick: () => ssh(false) } : null,
                         session.window
-                          ? { label: 'Ouvrir dans un terminal externe', onClick: () => action.run('ssh', () => api.openTerminal(host.id, tmuxAttach(session.window!))) }
+                          ? { label: 'Ouvrir un terminal externe', onClick: external }
                           : null,
                         'separator',
                         menu.copy('Copier le dossier', session.cwd),
@@ -155,7 +192,7 @@ export function Overview({
                   >
                     <td
                       className="grow"
-                      title={click === 'window' ? 'Clic : afficher la fenêtre' : click === 'ssh' ? 'Clic : ouvrir dans un terminal' : undefined}
+                      title={clickTitle(click)}
                     >
                       <div className="title-line">
                         <span className="swatch" style={{ background: host.profiles[account.name]?.color ?? '#94a3b8' }} />
@@ -164,10 +201,16 @@ export function Overview({
                         {session.remoteControlConnecting && <Badge>connexion…</Badge>}
                         {session.updatePending && <Badge tone="warn">màj à redémarrer</Badge>}
                       </div>
-                      <div className="small muted meta-line">
-                        {host.label} <HostBadges host={host} onSelect={onSelect} />· {account.name} ·{' '}
-                        {shortPath(session.cwd, undefined)} · {timeAgo(session.updatedAt)}
-                      </div>
+                      {groupBy === 'host' ? (
+                        <div className="small muted meta-line" title={account.account?.email ?? undefined}>
+                          {account.name} · {shortPath(session.cwd, undefined)} · {timeAgo(session.updatedAt)}
+                        </div>
+                      ) : (
+                        <div className="small muted meta-line">
+                          {host.label} <HostBadges host={host} onSelect={onSelect} />· {account.name} ·{' '}
+                          {shortPath(session.cwd, undefined)} · {timeAgo(session.updatedAt)}
+                        </div>
+                      )}
                     </td>
                     <td className="actions nowrap">
                       {session.bridgeSessionId && (
@@ -177,7 +220,14 @@ export function Overview({
                         </>
                       )}
                       {own && <IconButton icon={Eye} tone="window" label="Fenêtre : voir l'écran et taper dedans, ici" onClick={showWindow} />}
-                      {session.window && <IconButton icon={SquareTerminal} tone="window" label="Terminal : la fenêtre dans un terminal de l’app" onClick={ssh} />}
+                      {session.window && (
+                        <IconButton
+                          icon={SquareTerminal}
+                          tone="window"
+                          label={terminalButtonLabel(settings.terminalOpen)}
+                          onClick={() => (settings.terminalOpen === 'external' ? void external() : ssh(settings.terminalReuse))}
+                        />
+                      )}
                     </td>
                   </tr>
                 )

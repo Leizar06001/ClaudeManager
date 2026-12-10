@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Columns2, PanelTopOpen, Rows2, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api } from '../api'
 import { edgeAt, panes, type Edge, type LayoutNode } from '../terminal/layout'
@@ -23,6 +23,8 @@ import { sessionTitle } from './SessionsPanel'
 import { TerminalPane } from './TerminalPane'
 import { markSeen, shownActivity, useActivityVersion } from '../activity'
 import { ActivityBadge } from './ActivityBadge'
+import { HostIcon } from './HostIcon'
+import { Popover } from './Popover'
 
 /**
  * Where a dragged pane would land (a pane's side, a tab), or where a
@@ -67,6 +69,8 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     setDragState(next)
   }
   const [adding, setAdding] = useState(false)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const closeAdding = useCallback(() => setAdding(false), [])
   const dragging = drag !== null
 
   // The sessions shown in panes, to keep their names up to date (shared with the other pages).
@@ -101,6 +105,9 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
   function tabColor(tab: Tab): string | null {
     return panes(tab.root).map((id) => looks(id).color).find(Boolean) ?? null
   }
+  const hostOf = (hostId: string | undefined) => hosts.data?.find((each) => each.id === hostId)
+  /** The tab wears the icon of its first terminal's machine, in its account's color. */
+  const tabHost = (tab: Tab) => hostOf(all[panes(tab.root)[0]]?.hostId)
 
   // The pointer while dragging: what's under it, then the drop.
   useEffect(() => {
@@ -167,7 +174,7 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     return (
       <div key={node.id} className={`term-frame${drag?.what === 'pane' && drag.id === node.id ? ' dragged' : ''}`} data-pane={node.id}>
         <div className="term-bar" onPointerDown={startDrag('pane', node.id)} title="Glisser pour déplacer">
-          {look.color && <span className="swatch" style={{ background: look.color }} />}
+          <HostIcon host={hostOf(info.hostId)} size={13} color={look.color} />
           <span className="grow ellipsis">{look.label}</span>
           {info.sessionId && <ActivityBadge hostId={info.hostId} sessionId={info.sessionId} />}
           <button type="button" className="ghost icon" title="Partager à droite" onClick={() => split(node.id, 'right')}>
@@ -220,14 +227,18 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
               style={color ? ({ '--tab-color': color } as React.CSSProperties) : undefined}
               onPointerDown={startDrag('tab', tab.id)}
               onMouseDown={(event) => {
-                // The middle button closes (and mustn't start the browser's autoscroll).
+                // The middle button closes (and mustn't start the browser's autoscroll); the left one
+                // leaves the keyboard in the terminal.
                 if (event.button === 1) event.preventDefault()
-                else if (event.button === 0) activate(tab.id)
+                else if (event.button === 0) {
+                  event.preventDefault()
+                  activate(tab.id)
+                }
               }}
               onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
               title="Clic milieu : fermer"
             >
-              {color && <span className="swatch" style={{ background: color }} />}
+              <HostIcon host={tabHost(tab)} size={13} color={looks(panes(tab.root)[0]).color} />
               <span className="ellipsis">{tabTitle(tab, looks)}</span>
               {tabState(tab) && <span className={`term-state ${tabState(tab)}`} title={STATE_TEXT[tabState(tab)!]} />}
               <button type="button" className="ghost icon" title="Fermer l’onglet" onClick={() => closeTab(tab.id)}>
@@ -237,26 +248,29 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
           )
         })}
         <div className="term-add">
-          <button type="button" className="ghost" onClick={() => setAdding((open) => !open)} title="Nouveau terminal">
+          <button ref={addButton} type="button" className="ghost" onClick={() => setAdding((open) => !open)} title="Nouveau terminal">
             +
           </button>
+          {/* Out of the tab bar, which would cut it off (it hides its overflow). */}
           {adding && (
-            <div className="context-menu term-add-menu" onMouseLeave={() => setAdding(false)}>
+            <Popover anchor={addButton} label="Nouveau terminal" columns={1} className="term-add-menu" onClose={closeAdding}>
               {(hosts.data ?? []).map((host) => (
                 <button
                   key={host.id}
                   type="button"
+                  data-choice
                   className="context-item"
                   onClick={() => {
                     setAdding(false)
                     openTab(host.id, host.label)
                   }}
                 >
+                  <HostIcon host={host} size={13} />
                   {host.label}
                 </button>
               ))}
               {!hosts.data?.length && <span className="muted small">Aucune machine</span>}
-            </div>
+            </Popover>
           )}
         </div>
       </div>

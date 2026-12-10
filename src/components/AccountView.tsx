@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react'
 import { api, errorMessage, type RemoteHost, type TmuxWindow } from '../api'
 import { ArchivesPanel } from './ArchivesPanel'
 import { LoginDialog } from './LoginDialog'
-import { ActivityLine, ModelPicker } from './ModelPicker'
+import { ModelPicker } from './ModelPicker'
 import { RcServersPanel } from './RcServersPanel'
 import { SessionsPanel } from './SessionsPanel'
 import { Badge, ErrorText, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
 import { useRefreshInterval } from '../settings'
 import { ask, askText } from '../dialogs'
+import { ColorChooser } from './ColorChooser'
 
 export interface OpenWindow {
   window: TmuxWindow
@@ -84,7 +85,8 @@ export function AccountView({
       <header className="page-head">
         <div>
           <h1>
-            <span className="swatch big" style={{ background: color }} /> {name}{' '}
+            <ColorChooser color={color} big onChange={(value) => action.run('color', () => api.accountSetColor({ ...ids, color: value }))} />{' '}
+            {name}{' '}
             <span className="muted light">sur {host.label}</span>
           </h1>
           {accounts.isError && <p className="error">{errorMessage(accounts.error)}</p>}
@@ -109,7 +111,6 @@ export function AccountView({
             </p>
           )}
           {account && <ModelPicker host={host} account={name} />}
-          {account && <ActivityLine host={host} account={name} />}
         </div>
         <div className="actions">
           {account && !account.signedIn && (
@@ -127,13 +128,6 @@ export function AccountView({
               </button>
             </>
           )}
-          <label className="color-pick" title="Couleur">
-            <input
-              type="color"
-              value={color}
-              onChange={(e) => action.run('color', () => api.accountSetColor({ ...ids, color: e.target.value }))}
-            />
-          </label>
           {/* « default » est ~/.claude : le serveur ne le renomme ni ne le supprime. */}
           {account && !account.linked && !account.isDefault && (
             <>

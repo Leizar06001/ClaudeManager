@@ -74,7 +74,6 @@ export function LimitsSection({ hosts }: { hosts: RemoteHost[] }) {
     }
   })
   const cards = groupLimits(entries)
-  const hostById = new Map(hosts.map((host) => [host.id, host]))
 
   return (
     <>
@@ -99,11 +98,9 @@ export function LimitsSection({ hosts }: { hosts: RemoteHost[] }) {
       <div className="limit-cards">
         {cards.map(({ key, email, shown, places }) => {
           const { limits } = shown
-          const color = hostById.get(shown.hostId)?.profiles[shown.name]?.color ?? '#94a3b8'
           return (
             <section className="card limit-card" key={key}>
               <div className="title-line">
-                <span className="swatch" style={{ background: color }} />
                 <strong className="ellipsis">{email ?? shown.name}</strong>
                 {limits.plan && <span className="small muted">{limits.plan}</span>}
               </div>

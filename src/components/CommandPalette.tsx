@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { errorMessage, type RemoteAccount, type RemoteHost, type RemoteSession, tmuxAttach } from '../api'
+import { api, errorMessage, type RemoteAccount, type RemoteHost, type RemoteSession, tmuxAttach } from '../api'
 import type { Selection } from '../App'
 import { useFavorites } from '../favorites'
 import { useSettings } from '../settings'
@@ -45,7 +45,7 @@ export function CommandPalette({
   const items = useMemo(() => {
     const go = (selection: Selection) => () => onSelect(selection)
     const all: Item[] = [
-      { id: 'p:overview', kind: 'Page', label: 'Remote Control', run: go({ kind: 'overview' }) },
+      { id: 'p:overview', kind: 'Page', label: 'Tableau de bord', run: go({ kind: 'overview' }) },
       { id: 'p:usage', kind: 'Page', label: 'Usage', run: go({ kind: 'usage' }) },
       { id: 'p:settings', kind: 'Page', label: 'Paramètres', run: go({ kind: 'settings' }) },
       { id: 'p:pair', kind: 'Action', label: 'Appairer une machine', run: onPair },
@@ -84,19 +84,18 @@ export function CommandPalette({
         const sessions = queryClient.getQueryData<RemoteSession[]>(['sessions', host.id, account.name]) ?? []
         for (const session of sessions.filter((s) => s.running)) {
           const title = sessionTitle(session)
-          const action = clickAction(session, serverTmux, settings.sessionClick === 'none' ? 'window' : settings.sessionClick)
+          const action = clickAction(session, serverTmux, settings.sessionClick === 'none' ? 'window' : settings.sessionClick, settings.terminalOpen)
           all.push({
             id: `s:${host.id}/${session.id}`,
             kind: 'Session',
             label: title,
-            detail: `${host.label} · ${account.name}${action === 'ssh' ? ' · SSH' : ''}`,
+            detail: `${host.label} · ${account.name}${action === 'ssh' || action === 'external' ? ' · terminal' : ''}`,
             run: () => {
               if (action === 'window' && session.window)
                 onSelect({ kind: 'account', hostId: host.id, account: account.name, open: { window: session.window, title } })
-              else if (action === 'ssh' && session.window) openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window), {
-                  account: account.name,
-                  sessionId: session.id,
-                })
+              else if (action === 'ssh' && session.window)
+                openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(session.window), { account: account.name, sessionId: session.id }, true)
+              else if (action === 'external' && session.window) return api.openTerminal(host.id, tmuxAttach(session.window))
               else onSelect({ kind: 'account', hostId: host.id, account: account.name })
             },
           })
@@ -104,7 +103,7 @@ export function CommandPalette({
       }
     }
     return all
-  }, [hosts, favorites, queryClient, settings.sessionClick, onSelect, onPair])
+  }, [hosts, favorites, queryClient, settings.sessionClick, settings.terminalOpen, onSelect, onPair])
 
   const words = fold(query).split(/\s+/).filter(Boolean)
   const shown = items

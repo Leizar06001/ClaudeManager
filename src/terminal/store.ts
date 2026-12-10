@@ -162,9 +162,30 @@ export function onShow(callback: () => void) {
 }
 
 /** A terminal in a new tab, and the terminals page shown. */
-export function openInApp(hostId: string, label: string, attach: string | null = null, from: From = {}): void {
-  openTab(hostId, label, attach, from)
+export function openInApp(hostId: string, label: string, attach: string | null = null, from: From = {}, reuse = false): void {
+  if (!(reuse && reveal(hostId, attach, from))) openTab(hostId, label, attach, from)
   show?.()
+}
+
+/** The live pane already showing this session (or this window), if any. */
+export function paneFor(hostId: string, attach: string | null, from: From = {}): string | null {
+  if (!attach && !from.sessionId) return null
+  const found = Object.values(state.panes).find(
+    (info) =>
+      info.hostId === hostId &&
+      info.exited === undefined &&
+      ((from.sessionId != null && info.sessionId === from.sessionId) || (attach !== null && info.attach === attach)),
+  )
+  return found?.id ?? null
+}
+
+/** Its tab to the front, its pane focused. False when there's none. */
+function reveal(hostId: string, attach: string | null, from: From): boolean {
+  const id = paneFor(hostId, attach, from)
+  const tab = id && state.tabs.find((each) => panes(each.root).includes(id))
+  if (!id || !tab) return false
+  set({ ...state, active: tab.id, tabs: state.tabs.map((each) => (each.id === tab.id ? { ...each, focused: id } : each)) })
+  return true
 }
 
 /** A terminal in a new tab. */

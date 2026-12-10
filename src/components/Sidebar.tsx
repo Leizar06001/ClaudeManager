@@ -13,6 +13,8 @@ import { useFavorites } from '../favorites'
 import { ask, askText, tell } from '../dialogs'
 import { HostBadges } from './HostBadges'
 import { openInApp, useTerminals } from '../terminal/store'
+import { ColorChooser } from './ColorChooser'
+import { IconChooser, useSaveHost } from './HostIcon'
 
 export function Sidebar({
   hosts,
@@ -33,7 +35,7 @@ export function Sidebar({
         className={selection.kind === 'overview' ? 'nav-item active' : 'nav-item'}
         onClick={() => onSelect({ kind: 'overview' })}
       >
-        Remote Control
+        Tableau de bord
       </button>
       <button
         type="button"
@@ -87,6 +89,7 @@ function HostEntry({
   const hostActive = selection.kind === 'host' && selection.hostId === host.id
   const menu = useContextMenu()
   const queryClient = useQueryClient()
+  const save = useSaveHost()
 
   /** Runs a change from the menu, then refreshes; errors show in an alert. */
   async function change(run: () => Promise<unknown>) {
@@ -146,6 +149,7 @@ function HostEntry({
         title={accounts.isError ? 'Injoignable' : host.hostname}
       >
         <span className={`dot ${status}`} />
+        <IconChooser host={host} />
         <span className="grow">{host.label}</span>
         <HostBadges host={host} onSelect={onSelect} first />
       </button>
@@ -170,7 +174,10 @@ function HostEntry({
             }
             title={account.account?.email ?? (account.signedIn ? '' : 'Non connecté')}
           >
-            <span className="swatch" style={{ background: color }} />
+            <ColorChooser
+              color={color}
+              onChange={(value) => void save(() => api.accountSetColor({ hostId: host.id, account: account.name, color: value }))}
+            />
             <span className="grow">{account.name}</span>
             {!account.signedIn && <span className="warn-text small">!</span>}
             <AttentionCount hostId={host.id} account={account.name} />

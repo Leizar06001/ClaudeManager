@@ -15,6 +15,7 @@ import { useRefreshInterval, useSettings } from '../settings'
 import { ask, askText } from '../dialogs'
 import { openInApp } from '../terminal/store'
 import { WslStopped } from './WslStart'
+import { IconChooser } from './HostIcon'
 
 export function HostView({
   host,
@@ -78,10 +79,6 @@ export function HostView({
       )
       void queryClient.invalidateQueries({ queryKey: ['claudeSettings', host.id] })
     }
-    if (settings.activityHooks) {
-      await action.run('hooks', () => api.claudeHooksSet({ hostId: host.id, accounts: [created.name], enabled: true }))
-      void queryClient.invalidateQueries({ queryKey: ['claudeSettings', host.id] })
-    }
     onSelect({ kind: 'account', hostId: host.id, account: created.name })
   }
 
@@ -98,7 +95,10 @@ export function HostView({
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>{host.label}</h1>
+          <h1>
+            <IconChooser host={host} size={22} />
+            {host.label}
+          </h1>
           <p className="muted">
             {host.hostname} · {host.lastGoodAddress ?? host.addresses[0]}
           </p>

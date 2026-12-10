@@ -2,11 +2,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { markSeen, openWindows } from '../activity'
-import { api, errorMessage, type RemoteHost, type TmuxWindow, type WindowKey, tmuxAttach } from '../api'
+import { api, errorMessage, type RemoteHost, type TmuxWindow, type WindowKey } from '../api'
 import { useContextMenu } from './ContextMenu'
 import { TerminalView } from './TerminalView'
 import { ErrorText, Modal, useAction } from './ui'
-import { openInApp } from '../terminal/store'
+import { useSettings } from '../settings'
+import { openWindowTerminal } from '../terminal/open'
 
 /** Scrollback that comes with each look, and with "more". */
 const HISTORY = 200
@@ -121,9 +122,15 @@ export function WindowDialog({
     if (keys.length) await send(keys)
   }
 
-  function terminal() {
-    openInApp(host.id, `${host.label} · ${title}`, tmuxAttach(window), { account })
-    onClose()
+  // Where the terminal button opens it (Settings).
+  const { settings } = useSettings()
+  async function terminal() {
+    const opened = await action.run('ssh', async () => {
+      await openWindowTerminal(settings.terminalOpen, host.id, `${host.label} · ${title}`, window, { account, sessionId }, settings.terminalReuse)
+      return true
+    })
+    // Kept open on a failure, so its message shows.
+    if (opened) onClose()
   }
 
   return (
@@ -152,8 +159,8 @@ export function WindowDialog({
           </>
         )}
         <span className="grow" />
-        <button type="button" className="link" onClick={terminal}>
-          Ouvrir dans un terminal
+        <button type="button" className="link" onClick={() => void terminal()}>
+          {settings.terminalOpen === 'external' ? 'Ouvrir un terminal externe' : 'Ouvrir un terminal'}
         </button>
       </div>
       {screen.isError && (
