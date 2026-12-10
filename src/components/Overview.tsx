@@ -11,6 +11,7 @@ import { clickAction, isRowClick, sessionTitle } from './SessionsPanel'
 import { ActivityBadge } from './ActivityBadge'
 import { Badge, ErrorText, shortPath, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
+import { HostAlerts } from './HostAlerts'
 
 interface Row {
   host: RemoteHost
@@ -96,6 +97,7 @@ export function Overview({ hosts, onPair }: { hosts: RemoteHost[]; onPair: () =>
       {offline.length > 0 && (
         <p className="callout warn">Injoignable : {offline.map((host) => host.label).join(', ')}</p>
       )}
+      <HostAlerts hosts={hosts} />
       <ErrorText error={action.error} />
       {groups.size === 0 && <p className="muted">Aucune session connectée.</p>}
       {[...groups.entries()].map(([email, group]) => (

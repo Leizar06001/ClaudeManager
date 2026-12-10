@@ -61,6 +61,7 @@ try {
     failures.push(`a native dialog: ${dialog.message()}`)
     void dialog.dismiss()
   })
+  await page.locator('section.alerts', { hasText: 'Sans le tag tag:claude-host' }).waitFor()
   await shot('01-overview')
 
   await page.locator('.nav-item', { hasText: 'Atelier' }).click()

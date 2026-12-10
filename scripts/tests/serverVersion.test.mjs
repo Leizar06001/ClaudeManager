@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { isOlder, SERVER_VERSION } from '../../src/serverVersion.ts'
+import { hostAlerts, isOlder, SERVER_VERSION } from '../../src/serverVersion.ts'
 
 test('one server version: the app, its Rust side and the install script', () => {
   const script = readFileSync(new URL('../install-linux.sh', import.meta.url), 'utf8')
@@ -20,4 +20,29 @@ test('tells an older server', () => {
   assert.equal(isOlder('0.12.0', '0.11.0-cm.3'), false)
   assert.equal(isOlder('0.10.4-cm.9', '0.11.0-cm.3'), true)
   assert.equal(isOlder('who knows', '0.11.0-cm.3'), false)
+})
+
+
+test('says what needs a look on a machine', () => {
+  const info = { serverVersion: '0.11.0-cm.2' }
+  const security = {
+    serverVersion: '0.11.0-cm.3',
+    user: 'alex',
+    uid: 1000,
+    sudo: true,
+    listen: '0.0.0.0:7443',
+    allowFrom: [],
+    mode: 'tailscale',
+    tailscale: { running: true, ip: '100.1.2.3', dnsName: null, tags: [], ssh: false, operator: null },
+    firewall: null,
+    sshd: true,
+    linger: true,
+  }
+  const alerts = hostAlerts(info, security)
+  assert.deepEqual(alerts.map((alert) => alert.kind), ['update', 'security', 'security'])
+  assert.match(alerts[1].text, /sudo/)
+  assert.match(alerts[2].text, /tag:claude-host/)
+  const fine = { ...security, sudo: false, tailscale: { ...security.tailscale, tags: ['tag:claude-host'] } }
+  assert.deepEqual(hostAlerts({ serverVersion: SERVER_VERSION }, fine), [])
+  assert.deepEqual(hostAlerts(undefined, undefined), [])
 })
