@@ -109,6 +109,18 @@ main() {
     printf '\n# Ajouté par Claude Manager\nexport PATH="$HOME/.local/bin:$PATH"\n' >>"$HOME/.profile"
   fi
 
+  # Le Claude Code déjà installé (~/.claude) apparaît comme le compte
+  # « default », avec ses sessions. Le serveur ne le montre que si
+  # include_default est à true (question que pose `setup`).
+  local config_file="${XDG_CONFIG_HOME:-$HOME/.config}/$server_name/config.toml"
+  if [[ -d "$HOME/.claude" ]] && ! grep -qs '^[[:space:]]*include_default' "$config_file"; then
+    mkdir -p "$(dirname "$config_file")"
+    # En tête du fichier : une clé de premier niveau doit précéder toute [table].
+    { echo "include_default = true"; cat "$config_file" 2>/dev/null || true; } >"$config_file.tmp"
+    mv "$config_file.tmp" "$config_file"
+    ok "~/.claude visible comme compte « default »"
+  fi
+
   # ---- 5. Le service ----
   step "Service"
   if command -v loginctl >/dev/null; then
