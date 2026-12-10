@@ -20,7 +20,7 @@ const MODES: Record<HostSecurity['mode'], { tone: Tone; text: string }> = {
 }
 
 /** Pure: what the security state says, line by line, worst first in tone. */
-export function securityLines(state: HostSecurity): Line[] {
+export function securityLines(state: HostSecurity, wsl = false): Line[] {
   const lines: Line[] = []
   lines.push(
     state.uid === 0
@@ -29,7 +29,8 @@ export function securityLines(state: HostSecurity): Line[] {
         ? { label: 'Utilisateur', tone: 'warn', text: `${state.user}, qui peut devenir root (sudo)`, detail: 'Un utilisateur dédié sans sudo limite ce que Claude peut faire : le script d’installation peut le créer.' }
         : { label: 'Utilisateur', tone: 'ok', text: `${state.user}, sans sudo` },
   )
-  const mode = MODES[state.mode]
+  const mode =
+    wsl && state.mode === 'ssh' ? { tone: 'ok' as const, text: 'Ce PC seulement : n’écoute que la distribution WSL' } : MODES[state.mode]
   lines.push({ label: 'Réseau', tone: mode.tone, text: mode.text, detail: `${state.listen} · ${state.allowFrom.join(', ')}` })
   const tailscale = state.tailscale
   if (!tailscale) lines.push({ label: 'Tailscale', tone: 'muted', text: 'pas installé' })
@@ -86,7 +87,7 @@ export function SecurityCard({ host }: { host: RemoteHost }) {
       )}
       {state.data && (
         <dl className="grid">
-          {securityLines(state.data).map((line) => (
+          {securityLines(state.data, Boolean(host.wslDistro)).map((line) => (
             <Row key={line.label} line={line} />
           ))}
         </dl>

@@ -67,6 +67,19 @@ export function SshCard({ host, home }: { host: RemoteHost; home: string | undef
     if (done) setWatchUntil(Date.now() + WATCH_FOR)
   }
 
+  if (host.wslDistro)
+    return (
+      <section className="card">
+        <h3>Accès</h3>
+        <p className="small">
+          <Badge tone="ok">WSL : {host.wslDistro}</Badge>{' '}
+          <span className="muted">
+            sur ce PC, par 127.0.0.1 et wsl.exe : pas de SSH. La distribution démarre toute seule quand l’app en a besoin.
+          </span>
+        </p>
+      </section>
+    )
+
   const status = probe.data ? describe(probe.data) : null
   const keyList = keys.data ?? []
   const effectiveKey = host.sshKey ?? settings.defaultSshKey

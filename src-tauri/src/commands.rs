@@ -42,7 +42,44 @@ pub async fn host_pair(
     label: Option<String>,
     over_ssh: Option<remote::PairOverSsh>,
 ) -> AppResult<RemoteHost> {
-    remote::pair(&list()?, secrets::store(), &code, label, over_ssh).await
+    remote::pair(&list()?, secrets::store(), &code, label, over_ssh, None).await
+}
+
+/// This PC's WSL distributions, and which have the server.
+#[tauri::command]
+pub async fn wsl_distros() -> AppResult<Vec<crate::wsl::Distro>> {
+    tauri::async_runtime::spawn_blocking(crate::wsl::distros)
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
+}
+
+/// Opens a console that installs the server in a WSL distribution.
+#[tauri::command]
+pub fn wsl_install(distro: String) -> AppResult<()> {
+    crate::wsl::install(&distro)
+}
+
+/// Pairs with the server in a WSL distribution: its code, fetched through
+/// `wsl.exe`, and 127.0.0.1 as its address.
+#[tauri::command]
+pub async fn wsl_pair(distro: String, user: Option<String>, label: Option<String>) -> AppResult<RemoteHost> {
+    let user = user.map(|user| user.trim().to_owned()).filter(|user| !user.is_empty());
+    let (for_code, user_for_code) = (distro.clone(), user.clone());
+    let code = tauri::async_runtime::spawn_blocking(move || crate::wsl::pairing_code(&for_code, user_for_code.as_deref()))
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
+    let label = label.or_else(|| Some(format!("{distro} (WSL)")));
+    let in_wsl = remote::PairInWsl { distro: distro.clone(), user };
+    remote::pair(&list()?, secrets::store(), &code, label, None, Some(in_wsl)).await.map_err(|err| match err {
+        AppError::Validation(_) => err,
+        // Installed for the local network only, it turns 127.0.0.1 away.
+        other => AppError::Remote {
+            code: "wsl".into(),
+            message: format!(
+                "{other}. Le serveur de {distro} n’accepte peut-être pas 127.0.0.1 (installé pour le réseau local) : « Réinstaller », mode « SSH seulement »."
+            ),
+        },
+    })
 }
 
 /// Puts the server version the app knows on the host, over ssh as the

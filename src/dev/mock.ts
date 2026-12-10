@@ -25,6 +25,7 @@ const hosts: RemoteHost[] = [
     sshVia: 'key',
     sshHost: null,
     tunnelPort: null,
+    wslDistro: null,
   },
   {
     id: 'h2',
@@ -41,8 +42,14 @@ const hosts: RemoteHost[] = [
     sshVia: 'key',
     sshHost: null,
     tunnelPort: null,
+    wslDistro: null,
   },
 ]
+
+const wslInstalled = new Set<string>(['Ubuntu-22.04'])
+
+/** The demo machines that answer: Atelier, and what's paired in WSL. */
+const answers = (hostId: unknown) => hostId === 'h1' || String(hostId).startsWith('wsl-')
 
 let pairedClients = [
   { id: 'c1', name: 'PC-ALEX', pairedAt: ago(600), thisOne: true },
@@ -302,7 +309,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       ]
     case 'dirs_list':
       if (args.path === '~/.claude-manager/state') {
-        if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'not_found', message: "~/.claude-manager/state doesn't exist." }
+        if (!answers(args.hostId)) throw { kind: 'Remote', code: 'not_found', message: "~/.claude-manager/state doesn't exist." }
         // Refactor du parser works, then is done after a few looks.
         stateLooks += 1
         const t = Math.floor(Date.now() / 1000)
@@ -327,7 +334,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       }
     case 'window_screen_colored':
       // The first machine runs Claude Manager's server, the second upstream's.
-      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
+      if (!answers(args.hostId)) throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
       if (windowsGone.has(args.windowId as string))
         throw { kind: 'Remote', code: 'window_gone', message: 'That window has closed.' }
       return coloredScreen(args.history as number)
@@ -354,7 +361,21 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
     case 'open_tailscale_check':
       return null
     case 'host_security':
-      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
+      if (!answers(args.hostId)) throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
+      if (String(args.hostId).startsWith('wsl-'))
+        return {
+          serverVersion: '0.11.0-cm.3',
+          user: 'alex',
+          uid: 1000,
+          sudo: false,
+          listen: '127.0.0.1:7443',
+          allowFrom: ['127.0.0.1/32'],
+          mode: 'ssh',
+          tailscale: null,
+          firewall: null,
+          sshd: false,
+          linger: true,
+        }
       return {
         serverVersion: '0.11.0-cm.3',
         user: 'claude',
@@ -369,7 +390,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         linger: true,
       }
     case 'host_clients':
-      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
+      if (!answers(args.hostId)) throw { kind: 'Remote', code: 'not_found', message: 'No such route.' }
       return pairedClients
     case 'host_client_revoke':
       pairedClients = pairedClients.filter((client) => client.id !== args.clientId)
@@ -393,6 +414,28 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
     }
     case 'server_update':
       return new Promise((resolve) => setTimeout(() => resolve('0.11.0-cm.3'), 800))
+    case 'wsl_distros':
+      return [
+        { name: 'Ubuntu-22.04', running: true, version: 2, default: true, server: wslInstalled.has('Ubuntu-22.04'), serverUser: 'alex' },
+        { name: 'Debian', running: false, version: 2, default: false, server: wslInstalled.has('Debian') ? true : null, serverUser: null },
+      ]
+    case 'wsl_install':
+      wslInstalled.add(args.distro as string)
+      return null
+    case 'wsl_pair': {
+      const host: RemoteHost = {
+        ...hosts[0],
+        id: `wsl-${args.distro}`,
+        label: (args.label as string | null) ?? `${args.distro} (WSL)`,
+        hostname: 'PC-ALEX',
+        addresses: ['127.0.0.1:7443'],
+        lastGoodAddress: '127.0.0.1:7443',
+        profiles: {},
+        wslDistro: args.distro as string,
+      }
+      hosts.push(host)
+      return host
+    }
     case 'tailnet_peers':
       return [
         { name: 'atelier', dnsName: 'atelier.tail1234.ts.net', addresses: ['100.101.102.103'], os: 'linux', online: true, tags: [], server: true },
@@ -425,7 +468,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         { path: 'C:\\Users\\Alex\\.ssh\\id_rsa', kind: 'ssh-rsa', comment: '' },
       ]
     case 'ssh_probe':
-      if (args.hostId !== 'h1') return { status: 'unreachable', detail: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      if (!answers(args.hostId)) return { status: 'unreachable', detail: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
       if (hosts[0].sshVia === 'tailscale') return { status: 'ready' }
       return hosts[0].sshKey && keyLocks[hosts[0].sshKey]?.encrypted && !keyLocks[hosts[0].sshKey].unlocked ? { status: 'keyLocked' } : { status: 'asksPassword' }
     case 'ssh_key_state':
@@ -440,7 +483,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       keyLocks[args.path as string] = { ...keyLocks[args.path as string], encrypted: true }
       return null
     case 'host_usage': {
-      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'usage', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      if (!answers(args.hostId)) throw { kind: 'Remote', code: 'usage', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
       const hours: [string, string, number, number, number, number, number][] = []
       const now = Date.now()
       for (let h = 0; h < (args.days as number) * 24; h += 1) {
@@ -498,7 +541,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return Object.fromEntries(names.map((name) => [name, claudeSettings[name]]))
     }
     case 'claude_settings_get':
-      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      if (!answers(args.hostId)) throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
       return claudeSettings
     case 'claude_settings_set': {
       const names = (args.accounts as string[] | null) ?? Object.keys(claudeSettings)
@@ -513,7 +556,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return Object.fromEntries(names.map((name) => [name, claudeSettings[name]]))
     }
     case 'host_limits': {
-      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      if (!answers(args.hostId)) throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
       const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
       return {
         default: {
@@ -530,7 +573,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       }
     }
     case 'host_health':
-      if (args.hostId !== 'h1') throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
+      if (!answers(args.hostId)) throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
       return { diskTotal: 512e9, diskFree: 61e9, memTotal: 32e9, memAvailable: 9e9, load1: 2.4, load5: 1.9, cpus: 8, uptimeSeconds: 864000 }
     case 'settings_get':
     case 'settings_set':

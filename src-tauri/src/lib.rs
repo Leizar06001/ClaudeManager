@@ -10,6 +10,7 @@ mod ssh_agent;
 mod tunnel;
 mod tailscale;
 mod usage;
+mod wsl;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -88,6 +89,9 @@ pub fn run() {
             commands::pairing_code_over_ssh,
             commands::server_update,
             commands::open_shell,
+            commands::wsl_distros,
+            commands::wsl_install,
+            commands::wsl_pair,
             commands::settings_get,
             commands::settings_set,
             commands::open_data_folder,

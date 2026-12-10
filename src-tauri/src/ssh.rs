@@ -195,7 +195,7 @@ fn target(host: &RemoteHost, user: Option<&str>) -> AppResult<String> {
 /// The key to use for `host`: its own, else the app's default, else ssh's.
 /// None through Tailscale SSH, which takes no key.
 fn key_for(host: &RemoteHost, settings: &Settings) -> AppResult<Option<String>> {
-    if host.ssh_via == SshVia::Tailscale {
+    if host.ssh_via == SshVia::Tailscale || host.wsl_distro.is_some() {
         return Ok(None);
     }
     host.ssh_key
@@ -247,6 +247,10 @@ pub fn ssh_host_ok(name: &str) -> bool {
 
 /// Try to get in without asking anything (`BatchMode`).
 pub fn probe(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppResult<SshAccess> {
+    // WSL: `wsl.exe`, nothing to log into.
+    if host.wsl_distro.is_some() {
+        return Ok(SshAccess::Ready);
+    }
     let key = key_for(host, settings)?;
     if key.as_deref().is_some_and(crate::ssh_agent::locked) {
         return Ok(SshAccess::KeyLocked);
@@ -268,6 +272,10 @@ pub fn run_batch(
     remote: &str,
     input: &[u8],
 ) -> AppResult<std::process::Output> {
+    if let Some(distro) = &host.wsl_distro {
+        let mut command = crate::wsl::command(distro, user, &["sh", "-c", remote])?;
+        return run_watched(host, &mut command, input);
+    }
     crate::ssh_agent::lock_expired();
     let key = key_for(host, settings)?;
     let mut command = Command::new("ssh");
@@ -476,6 +484,11 @@ pub fn install_key(host: &RemoteHost, user: Option<&str>, settings: &Settings) -
 /// Open a console attached to a tmux window on the host. `attach` was
 /// checked by [`crate::remote::terminal_attach_args`].
 pub fn open_attach(host: &RemoteHost, user: Option<&str>, attach: &str, settings: &Settings) -> AppResult<()> {
+    if let Some(distro) = &host.wsl_distro {
+        let mut words = wsl_words(distro, user)?;
+        words.extend(["--exec".to_owned(), "sh".to_owned(), "-c".to_owned(), attach.to_owned()]);
+        return open_console_running("wsl.exe", &words);
+    }
     let key = key_for(host, settings)?;
     let mut words = vec!["-t".to_owned()];
     words.extend(base_options(key.as_deref(), settings));
@@ -485,7 +498,24 @@ pub fn open_attach(host: &RemoteHost, user: Option<&str>, attach: &str, settings
 
 /// Open a console with a shell on the host: plain ssh, no Claude.
 pub fn open_shell(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppResult<()> {
+    if let Some(distro) = &host.wsl_distro {
+        let mut words = wsl_words(distro, user)?;
+        words.extend(["--cd".to_owned(), "~".to_owned()]);
+        return open_console_running("wsl.exe", &words);
+    }
     open_console_running("ssh", &login_words(host, user, settings)?)
+}
+
+/// `-d <distro> [-u <user>]`, checked.
+fn wsl_words(distro: &str, user: Option<&str>) -> AppResult<Vec<String>> {
+    if !crate::wsl::distro_ok(distro) || user.is_some_and(|user| !crate::remote::ssh_user_ok(user)) {
+        return Err(AppError::Validation(format!("unexpected WSL distribution {distro:?} or user")));
+    }
+    let mut words = vec!["-d".to_owned(), distro.to_owned()];
+    if let Some(user) = user {
+        words.extend(["-u".to_owned(), user.to_owned()]);
+    }
+    Ok(words)
 }
 
 /// `ssh <words> "<remote>"` in a new console that stays open on what ssh

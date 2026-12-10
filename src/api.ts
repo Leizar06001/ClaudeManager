@@ -25,6 +25,8 @@ export interface RemoteHost {
   sshHost: string | null
   /** The server listens on the host itself only: through an SSH tunnel to this port there. */
   tunnelPort: number | null
+  /** A WSL distribution on this PC, reached on 127.0.0.1 and through wsl.exe instead of ssh. */
+  wslDistro: string | null
 }
 
 export interface SshKey {
@@ -114,6 +116,18 @@ export type UsageSession = [string, string | null, string, number, number, numbe
 export interface UsageReport {
   accounts: Record<string, { hours: UsageHour[]; sessions: UsageSession[] }>
   errors: string[]
+}
+
+/** A WSL distribution on this PC. */
+export interface WslDistro {
+  name: string
+  running: boolean
+  version: number
+  default: boolean
+  /** The server is installed for its default user (null: not checked, it doesn't run). */
+  server: boolean | null
+  /** Who the server is installed for (a dedicated user, or the default one). */
+  serverUser: string | null
 }
 
 /** A device of the tailnet, as this computer's Tailscale sees it. */
@@ -369,6 +383,10 @@ export const api = {
   hostSetTunnel: (hostId: string, port: number | null) => invoke<RemoteHost>('host_set_tunnel', { hostId, port }),
   hostTunnelPort: (hostId: string) => invoke<number | null>('host_tunnel_port', { hostId }),
   tailnetPeers: () => invoke<TailnetPeer[]>('tailnet_peers'),
+  wslDistros: () => invoke<WslDistro[]>('wsl_distros'),
+  wslInstall: (distro: string) => invoke<void>('wsl_install', { distro }),
+  wslPair: (distro: string, user: string | null, label: string | null) =>
+    invoke<RemoteHost>('wsl_pair', { distro, user, label }),
   /** The server's new version. */
   serverUpdate: (hostId: string) => invoke<string>('server_update', { hostId }),
   pairingCodeOverSsh: (user: string | null, host: string) => invoke<string>('pairing_code_over_ssh', { user, host }),

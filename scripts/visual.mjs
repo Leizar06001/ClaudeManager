@@ -310,6 +310,16 @@ try {
   await page.getByText(/Empreinte du certificat/).waitFor()
   if (!(await page.locator('textarea').inputValue()).startsWith('aip1.')) failures.push('the code fetched over ssh is not in the field')
   await shot('09c-pair-tailnet')
+
+  // This PC's WSL: install in one distribution, pair with the other in one click.
+  await page.locator('tr', { hasText: 'Debian' }).getByRole('button', { name: 'Installer le serveur' }).click()
+  await page.getByText('Une console installe le serveur').waitFor()
+  await page.locator('tr', { hasText: 'Debian' }).getByRole('button', { name: 'Appairer' }).waitFor({ timeout: 10_000 })
+  await shot('09d-pair-wsl')
+  await page.locator('tr', { hasText: 'Ubuntu-22.04' }).getByRole('button', { name: 'Appairer' }).click()
+  await page.getByRole('heading', { name: 'Ubuntu-22.04 (WSL)' }).waitFor()
+  await page.getByText('WSL : Ubuntu-22.04').waitFor()
+  await shot('09e-wsl-host')
 } finally {
   await browser.close()
   vite.kill()

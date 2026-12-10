@@ -104,13 +104,13 @@ pub fn peers(port: u16) -> AppResult<Vec<Peer>> {
 }
 
 /// The script, run over ssh, that has the server make a pairing code.
-const PAIR_SCRIPT: &[u8] = br#"bin="$HOME/.local/bin/remote-control-conductor-server"
+pub(crate) const PAIR_SCRIPT: &[u8] = br#"bin="$HOME/.local/bin/remote-control-conductor-server"
 [ -x "$bin" ] || bin=$(command -v remote-control-conductor-server) || { echo "cm:no-server"; exit 0; }
 "$bin" pair
 "#;
 
 /// Pure: the code in what `pair` printed.
-fn code_in(said: &str) -> Option<String> {
+pub(crate) fn code_in(said: &str) -> Option<String> {
     said.lines()
         .map(str::trim)
         .find(|line| line.starts_with("aip1.") && !line.contains(char::is_whitespace))
@@ -139,6 +139,7 @@ pub fn pairing_code(user: Option<&str>, host: &str, settings: &Settings) -> AppR
         ssh_via: Default::default(),
         ssh_host: None,
         tunnel_port: None,
+        wsl_distro: None,
     };
     let output = crate::ssh::run_batch(&target, user, settings, "sh -s", PAIR_SCRIPT)?;
     let said = String::from_utf8_lossy(&output.stdout);

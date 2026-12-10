@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { api, errorMessage, type PairingPreview, type RemoteHost, type TailnetPeer } from '../api'
+import { api, errorMessage, type PairingPreview, type RemoteHost, type TailnetPeer, type WslDistro } from '../api'
 import { Badge, ErrorText, Modal, useAction } from './ui'
 
 /** Prepares a Linux machine in one go: see scripts/install-linux.sh. */
@@ -66,6 +66,7 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
           Colle ici le code qu'elle affiche (valable 10 minutes, une seule fois). Expiré ? Relance la même commande.
         </li>
       </ol>
+      <WslMachines onPaired={onPaired} />
       <TailnetMachines onCode={check} />
       <label className="field">
         Code d'appairage
@@ -222,6 +223,96 @@ function TailnetMachines({ onCode }: { onCode: (code: string) => void }) {
           })}
         </tbody>
       </table>
+      <ErrorText error={action.error} />
+    </div>
+  )
+}
+
+/** How long to keep looking after the install console opens. */
+const INSTALL_WATCH = 5 * 60 * 1000
+
+/**
+ * This PC's WSL distributions (Windows): installing the server in one, in
+ * a console, then pairing with it in one click, through 127.0.0.1.
+ */
+function WslMachines({ onPaired }: { onPaired: (host: RemoteHost) => void }) {
+  const [watchUntil, setWatchUntil] = useState(0)
+  const hosts = useQuery({ queryKey: ['hosts'], queryFn: api.hostsList })
+  const distros = useQuery({
+    queryKey: ['wslDistros'],
+    queryFn: api.wslDistros,
+    refetchInterval: () => (Date.now() < watchUntil ? 4_000 : false),
+  })
+  const action = useAction()
+
+  async function install(distro: WslDistro) {
+    const done = await action.run(`install-${distro.name}`, () => api.wslInstall(distro.name).then(() => true))
+    if (done) setWatchUntil(Date.now() + INSTALL_WATCH)
+  }
+
+  async function pair(distro: WslDistro) {
+    const host = await action.run(`pair-${distro.name}`, () => api.wslPair(distro.name, distro.serverUser, null))
+    if (host) onPaired(host)
+  }
+
+  if (!distros.data?.length) return null
+  return (
+    <div className="callout small">
+      <strong>Ce PC : WSL</strong>
+      <span className="muted">
+        {' '}
+        · Claude tourne dans une distribution Linux de ce PC, joignable seulement depuis lui. Il y voit aussi tes fichiers
+        Windows (/mnt/c).
+      </span>
+      <table className="table">
+        <tbody>
+          {distros.data.map((distro) => {
+            const paired = (hosts.data ?? []).find((host) => host.wslDistro === distro.name)
+            return (
+              <tr key={distro.name}>
+                <td>
+                  <strong>{distro.name}</strong> {distro.default && <span className="muted">(par défaut)</span>}
+                </td>
+                <td>
+                  {paired ? (
+                    <Badge tone="ok">appairée : {paired.label}</Badge>
+                  ) : distro.version !== 2 ? (
+                    <span className="muted">WSL 1 : le serveur demande WSL 2 (wsl --set-version {distro.name} 2)</span>
+                  ) : distro.server ? (
+                    <Badge tone="ok">serveur installé</Badge>
+                  ) : distro.running ? (
+                    <span className="muted">pas de serveur</span>
+                  ) : (
+                    <span className="muted">arrêtée</span>
+                  )}
+                </td>
+                <td className="actions">
+                  {!paired && distro.version === 2 && distro.server && (
+                    <>
+                      <button type="button" className="link" onClick={() => install(distro)} disabled={action.busy !== null}>
+                        Réinstaller
+                      </button>
+                      <button type="button" className="primary" onClick={() => pair(distro)} disabled={action.busy !== null}>
+                        {action.busy === `pair-${distro.name}` ? 'Appairage…' : 'Appairer'}
+                      </button>
+                    </>
+                  )}
+                  {!paired && distro.version === 2 && !distro.server && (
+                    <button type="button" onClick={() => install(distro)} disabled={action.busy !== null}>
+                      Installer le serveur
+                    </button>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {Date.now() < watchUntil && (
+        <p className="muted">
+          Une console installe le serveur et pose ses questions. Quand elle a fini, « Appairer » apparaît ici.
+        </p>
+      )}
       <ErrorText error={action.error} />
     </div>
   )

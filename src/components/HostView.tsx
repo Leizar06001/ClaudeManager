@@ -91,7 +91,7 @@ export function HostView({
         </div>
         <div className="actions">
           <button type="button" onClick={() => action.run('shell', () => api.openShell(host.id))}>
-            Terminal SSH
+            {host.wslDistro ? 'Terminal' : 'Terminal SSH'}
           </button>
           <button type="button" onClick={rename}>
             Renommer

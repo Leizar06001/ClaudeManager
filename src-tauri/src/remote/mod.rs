@@ -75,6 +75,14 @@ pub struct PairOverSsh {
     pub host: String,
 }
 
+/// Pairing with the server in one of this PC's WSL distributions, run by
+/// `user` (the distribution's default when `None`).
+#[derive(Debug, Clone)]
+pub struct PairInWsl {
+    pub distro: String,
+    pub user: Option<String>,
+}
+
 /// Pair with the host a code names: trade its secret for a token over a
 /// connection pinned to its certificate, keep the token in `secrets`, and
 /// add (or, when already paired with that certificate, refresh) the host.
@@ -84,6 +92,7 @@ pub async fn pair(
     code: &str,
     label: Option<String>,
     over_ssh: Option<PairOverSsh>,
+    in_wsl: Option<PairInWsl>,
 ) -> AppResult<RemoteHost> {
     let code = read_code(code)?;
     if let Some(over) = &over_ssh {
@@ -105,7 +114,11 @@ pub async fn pair(
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
         label: "the server".into(),
         hostname: String::new(),
-        addresses: code.hosts.clone(),
+        // WSL: on this PC, through localhost.
+        addresses: match &in_wsl {
+            Some(_) => vec![format!("127.0.0.1:{}", crate::tunnel::remote_port(&code.hosts))],
+            None => code.hosts.clone(),
+        },
         fingerprint: code.fp.clone(),
         client_id: String::new(),
         paired_at: chrono::Utc::now().to_rfc3339(),
@@ -115,9 +128,10 @@ pub async fn pair(
             .as_ref()
             .map(|host| host.profiles.clone())
             .unwrap_or_default(),
-        ssh_user: match &over_ssh {
-            Some(over) => over.user.clone(),
-            None => existing.as_ref().and_then(|host| host.ssh_user.clone()),
+        ssh_user: match (&over_ssh, &in_wsl) {
+            (Some(over), _) => over.user.clone(),
+            (_, Some(wsl)) => wsl.user.clone(),
+            _ => existing.as_ref().and_then(|host| host.ssh_user.clone()),
         },
         ssh_key: existing.as_ref().and_then(|host| host.ssh_key.clone()),
         ssh_via: existing.as_ref().map(|host| host.ssh_via).unwrap_or_default(),
@@ -125,9 +139,14 @@ pub async fn pair(
             Some(over) => Some(over.host.trim().to_owned()),
             None => existing.as_ref().and_then(|host| host.ssh_host.clone()),
         },
-        tunnel_port: match &over_ssh {
-            Some(_) => Some(crate::tunnel::remote_port(&code.hosts)),
-            None => existing.as_ref().and_then(|host| host.tunnel_port),
+        tunnel_port: match (&over_ssh, &in_wsl) {
+            (Some(_), _) => Some(crate::tunnel::remote_port(&code.hosts)),
+            (_, Some(_)) => None,
+            _ => existing.as_ref().and_then(|host| host.tunnel_port),
+        },
+        wsl_distro: match &in_wsl {
+            Some(wsl) => Some(wsl.distro.clone()),
+            None => existing.as_ref().and_then(|host| host.wsl_distro.clone()),
         },
     };
     // A tunnel opened for an earlier pairing goes to an old address.
@@ -268,6 +287,13 @@ async fn connect(
 /// The host as the client reaches it: through its SSH tunnel, if it has
 /// one, opened if need be (which may wait on ssh).
 async fn through_tunnel(mut host: RemoteHost) -> AppResult<RemoteHost> {
+    // WSL: the distribution has to run for its server to answer.
+    if let Some(distro) = host.wsl_distro.clone() {
+        let port = crate::tunnel::remote_port(&host.addresses);
+        tauri::async_runtime::spawn_blocking(move || crate::wsl::wake(&distro, port))
+            .await
+            .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
+    }
     if let Some(port) = host.tunnel_port {
         let for_ssh = host.clone();
         let address = tauri::async_runtime::spawn_blocking(move || crate::tunnel::address(&for_ssh, port))

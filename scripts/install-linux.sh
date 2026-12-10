@@ -24,6 +24,7 @@
 #                                    CM_USER=- : l'utilisateur qui lance le script, sans le demander
 #   CM_SERVER_VERSION=v0.11.0-cm.3   version du serveur (celle que l'app connaît)
 #   CM_NO_TAILSCALE=1                ancien nom de CM_NETWORK=lan
+#   CM_WSL=1                         lancé par l'app dans une distribution WSL de ce PC
 
 # Le port du serveur.
 CM_PORT=7443
@@ -131,7 +132,7 @@ admin_stage() {
   else
     # Ce script-ci (ses fonctions), pas un nouveau téléchargement.
     { declare -p CM_PORT NOT_LAN; declare -f; echo main; } | as_user "$user" "$user_home" \
-      CM_STAGE=user CM_NETWORK="$network" CM_SERVER_VERSION="${CM_SERVER_VERSION:-}" CM_ADMIN="$(id -un)"
+      CM_STAGE=user CM_NETWORK="$network" CM_SERVER_VERSION="${CM_SERVER_VERSION:-}" CM_ADMIN="$(id -un)" CM_WSL="${CM_WSL:-}"
   fi
 }
 
@@ -234,6 +235,11 @@ user_stage() {
     while read -r address; do
       [[ -n "$address" ]] && hosts+=(--host "$address")
     done < <(lan_addresses)
+  fi
+  if [[ "${CM_WSL:-}" == "1" ]]; then
+    say "Retourne dans Claude Manager : « Appairer » est apparu à côté de cette"
+    say "distribution. Tu peux fermer cette fenêtre."
+    return
   fi
   "$server_name" pair ${hosts[@]+"${hosts[@]}"}
   echo
@@ -349,7 +355,7 @@ choose_network() {
     echo "     que sur ce réseau."
     echo "  3) SSH seulement"
     echo "     Aucun port ouvert : l'app passe par SSH, qui doit déjà marcher. Le plus"
-    echo "     fermé. (Le tunnel SSH arrive dans la prochaine version de l'app.)"
+    echo "     fermé."
     echo "  Dans tous les cas : un code d'appairage pour se connecter, et tout en TLS."
     [[ -n "$before" ]] && echo "  Mode actuel : $number) $(network_name "$before")."
   } 2>/dev/null >/dev/tty || true

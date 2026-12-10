@@ -55,6 +55,10 @@ pub struct RemoteHost {
     /// SSH tunnel to this port there.
     #[serde(default)]
     pub tunnel_port: Option<u16>,
+    /// A WSL distribution on this PC: reached on 127.0.0.1, and through
+    /// `wsl.exe` where other hosts take ssh.
+    #[serde(default)]
+    pub wsl_distro: Option<String>,
 }
 
 /// How ssh gets into a host.
@@ -203,6 +207,7 @@ mod tests {
             ssh_via: Default::default(),
             ssh_host: None,
             tunnel_port: None,
+            wsl_distro: None,
         }
     }
 
