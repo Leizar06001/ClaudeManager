@@ -64,6 +64,9 @@ try {
   if (await page.getByText('À voir').count()) failures.push('the dashboard still has an « À voir » block')
   // By machine: a card per machine, its badges in its title. By Claude account: the machine on each line.
   await page.locator('.card h3', { hasText: 'Atelier' }).locator('.badge-link', { hasText: 'màj serveur' }).waitFor()
+  // The dashboard's sessions have the same actions as the account page's.
+  for (const name of ['Arrêter', 'Renommer'])
+    if (!(await page.locator('.main tr').first().getByRole('button', { name }).count())) failures.push(`no « ${name} » on the dashboard's sessions`)
   await page.getByRole('button', { name: 'Par compte Claude' }).click()
   await page.locator('.meta-line', { hasText: 'Atelier' }).first().locator('.badge-link', { hasText: 'màj serveur' }).waitFor()
   await shot('01a-dashboard-by-account')

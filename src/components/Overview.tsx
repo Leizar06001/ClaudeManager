@@ -7,7 +7,7 @@ import { markSeen, shownActivity, useActivityVersion } from '../activity'
 import { useRefreshInterval, useSettings } from '../settings'
 import { useContextMenu } from './ContextMenu'
 import { IconButton } from './IconButton'
-import { clickAction, clickTitle, isRowClick, sessionTitle } from './SessionsPanel'
+import { clickAction, clickTitle, isRowClick, SessionManageButtons, sessionTitle } from './SessionsPanel'
 import { ActivityBadge } from './ActivityBadge'
 import { Badge, ErrorText, shortPath, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
@@ -234,6 +234,12 @@ export function Overview({
                           onClick={() => (settings.terminalOpen === 'external' ? void external() : ssh(settings.terminalReuse))}
                         />
                       )}
+                      <SessionManageButtons
+                        session={session}
+                        hostId={host.id}
+                        account={account.name}
+                        onAttention={(open) => setShown({ host, account: account.name, window: open.window, title: open.title })}
+                      />
                     </td>
                   </tr>
                 )

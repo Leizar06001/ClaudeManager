@@ -164,6 +164,109 @@ export function SessionsPanel({
   )
 }
 
+/** Restart, stop, resume and transfer a session: the same wherever it's listed. */
+function useSessionManage(
+  session: RemoteSession,
+  ids: { hostId: string; account: string },
+  action: ReturnType<typeof useAction>,
+  afterLaunch: (result: LaunchResult | undefined, title: string) => void,
+) {
+  const title = sessionTitle(session)
+  const s = { ...ids, sessionId: session.id }
+  const restart = async () =>
+    afterLaunch(await action.run('restart', () => api.sessionRestart({ ...s, trustFolder: false })), title)
+  const resume = async () =>
+    afterLaunch(await action.run('resume', () => api.sessionResume({ ...s, trustFolder: false })), title)
+  const stop = () => action.run('stop', () => api.sessionStop(s))
+
+  // To another account of the same machine (the server moves all its files, and keeps a backup of what it replaces).
+  const queryClient = useQueryClient()
+  const accounts = useQuery({ queryKey: ['accounts', ids.hostId], queryFn: () => api.accountsList(ids.hostId) })
+  const others = (accounts.data ?? []).map((each) => each.name).filter((name) => name !== ids.account)
+  async function transfer(to: string) {
+    const plan = await action.run('transfer', () => api.sessionTransferPlan({ ...s, to }))
+    if (!plan) return
+    const request: TransferRequest = { to, stopFirst: false, replaceNewer: false, confirmRunning: false, memory: {} }
+    if (plan.running.length > 0) {
+      if (!(await ask(`« ${title} » tourne : l’arrêter, puis la transférer vers « ${to} » ?`, { ok: 'Arrêter et transférer' }))) return
+      request.stopFirst = true
+    } else if (!(await ask(`Transférer « ${title} » vers le compte « ${to} » ?`, { ok: 'Transférer' }))) return
+    if (plan.destinationNewer) {
+      if (!(await ask(`« ${to} » a une copie plus récente de cette session. La remplacer ? (Elle est gardée en sauvegarde.)`, { ok: 'Remplacer' })))
+        return
+      request.replaceNewer = true
+    }
+    const conflicts = plan.memory.filter((file) => file.action === 'conflict')
+    if (conflicts.length > 0) {
+      const ours = await ask(
+        `${conflicts.length} fichier(s) de mémoire du projet diffèrent des deux côtés. Garder la version de « ${ids.account} » ? (Annuler : celle de « ${to} ».)`,
+        { ok: `Celle de ${ids.account}` },
+      )
+      for (const file of conflicts) request.memory[file.path] = { take: ours ? 'source' : 'destination' }
+    }
+    const moved = await action.run('transfer', async () => {
+      await api.sessionTransfer({ ...s, request })
+      return true
+    })
+    if (moved) {
+      await queryClient.invalidateQueries({ queryKey: ['sessions', ids.hostId] })
+    }
+  }
+  return { restart, resume, stop, others, transfer }
+}
+
+/**
+ * Restart, stop, rename and transfer, as icons: for a list other than the
+ * account's (the dashboard). `onAttention`: the session asks something at
+ * its start (a folder to trust): its window.
+ */
+export function SessionManageButtons({
+  session,
+  hostId,
+  account,
+  onAttention,
+}: {
+  session: RemoteSession
+  hostId: string
+  account: string
+  onAttention: (window: OpenWindow) => void
+}) {
+  const ids = { hostId, account }
+  const action = useAction()
+  const menu = useContextMenu()
+  const busy = action.busy !== null
+  const { restart, stop, others, transfer } = useSessionManage(session, ids, action, (result, name) => {
+    if (result?.attention) onAttention({ window: result.window, title: name })
+  })
+  async function rename() {
+    const name = await askText('Nom de la session', session.title ?? '')
+    if (name) await action.run('rename', () => api.sessionRename({ ...ids, sessionId: session.id, name }))
+  }
+  return (
+    <>
+      {session.running && !session.served && (
+        <IconButton icon={RotateCw} tone="restart" label="Redémarrer (même conversation, dernière version de Claude Code)" disabled={busy} onClick={restart} />
+      )}
+      {session.running && <IconButton icon={CircleStop} tone="stop" label="Arrêter" disabled={busy} onClick={stop} />}
+      <IconButton icon={Pencil} label="Renommer" disabled={busy} onClick={rename} />
+      {others.length > 0 && (
+        <span
+          className="contents"
+          onClick={(event) => menu.open(event, others.map((name) => ({ label: `Vers « ${name} »`, onClick: () => void transfer(name) })))}
+        >
+          <IconButton icon={ArrowRightLeft} label="Transférer vers un autre compte de la machine" disabled={busy} onClick={() => {}} />
+        </span>
+      )}
+      {action.error && (
+        <span className="error small" title={action.error}>
+          {' '}
+          ⚠
+        </span>
+      )}
+    </>
+  )
+}
+
 function SessionRow({
   session,
   home,
@@ -221,45 +324,7 @@ function SessionRow({
     seen()
     return session.window && action.run('ssh', () => api.openTerminal(ids.hostId, tmuxAttach(session.window!)))
   }
-  const restart = async () =>
-    afterLaunch(await action.run('restart', () => api.sessionRestart({ ...s, trustFolder: false })), title)
-  const resume = async () =>
-    afterLaunch(await action.run('resume', () => api.sessionResume({ ...s, trustFolder: false })), title)
-  const stop = () => action.run('stop', () => api.sessionStop(s))
-
-  // To another account of the same machine (the server moves all its files, and keeps a backup of what it replaces).
-  const queryClient = useQueryClient()
-  const accounts = useQuery({ queryKey: ['accounts', ids.hostId], queryFn: () => api.accountsList(ids.hostId) })
-  const others = (accounts.data ?? []).map((each) => each.name).filter((name) => name !== ids.account)
-  async function transfer(to: string) {
-    const plan = await action.run('transfer', () => api.sessionTransferPlan({ ...s, to }))
-    if (!plan) return
-    const request: TransferRequest = { to, stopFirst: false, replaceNewer: false, confirmRunning: false, memory: {} }
-    if (plan.running.length > 0) {
-      if (!(await ask(`« ${title} » tourne : l’arrêter, puis la transférer vers « ${to} » ?`, { ok: 'Arrêter et transférer' }))) return
-      request.stopFirst = true
-    } else if (!(await ask(`Transférer « ${title} » vers le compte « ${to} » ?`, { ok: 'Transférer' }))) return
-    if (plan.destinationNewer) {
-      if (!(await ask(`« ${to} » a une copie plus récente de cette session. La remplacer ? (Elle est gardée en sauvegarde.)`, { ok: 'Remplacer' })))
-        return
-      request.replaceNewer = true
-    }
-    const conflicts = plan.memory.filter((file) => file.action === 'conflict')
-    if (conflicts.length > 0) {
-      const ours = await ask(
-        `${conflicts.length} fichier(s) de mémoire du projet diffèrent des deux côtés. Garder la version de « ${ids.account} » ? (Annuler : celle de « ${to} ».)`,
-        { ok: `Celle de ${ids.account}` },
-      )
-      for (const file of conflicts) request.memory[file.path] = { take: ours ? 'source' : 'destination' }
-    }
-    const moved = await action.run('transfer', async () => {
-      await api.sessionTransfer({ ...s, request })
-      return true
-    })
-    if (moved) {
-      await queryClient.invalidateQueries({ queryKey: ['sessions', ids.hostId] })
-    }
-  }
+  const { restart, resume, stop, others, transfer } = useSessionManage(session, ids, action, afterLaunch)
   function transferMenu(event: React.MouseEvent) {
     menu.open(
       event,
