@@ -217,16 +217,19 @@ export function TailscaleDialog({ hosts, onClose }: { hosts: RemoteHost[]; onClo
               onChange={(event) => setTagThisPc(event.target.checked)}
             />
             <span>
-              <strong>
-                Taguer ce PC <code>{ADMIN_TAG}</code>
-              </strong>{' '}
+              <strong>Donner à ce PC le rôle « admin Claude »</strong> (tag <code>{ADMIN_TAG}</code>,{' '}
               {thisPc
                 ? thisPc.tags.includes(ADMIN_TAG)
-                  ? '(déjà fait)'
-                  : `(${thisPc.name})`
-                : `(${tailnet.thisComputer} introuvable dans le Tailnet)`}
-              . Inutile si c’est ton appareil : il joint déjà les machines Claude. Utile pour un PC partagé ; il perd alors le
-              lien à ton compte (plus de Tailscale SSH en mode check depuis lui).
+                  ? 'déjà fait'
+                  : thisPc.name
+                : `${tailnet.thisComputer} introuvable dans le Tailnet`}
+              ).
+              <br />
+              <span className="muted">
+                Laisse décoché si c’est ton PC : connecté à ton compte Tailscale, il accède déjà aux machines Claude. À cocher
+                seulement pour un PC partagé, qui doit y accéder sans ton compte. Il n’est alors plus à ton nom : la connexion
+                Tailscale SSH avec vérification ne marche plus depuis lui.
+              </span>
             </span>
           </label>
 
