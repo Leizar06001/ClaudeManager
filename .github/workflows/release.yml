@@ -1,8 +1,9 @@
 name: Release
 
 # Pousser un tag vX.Y.Z (le même que "version" dans src-tauri/tauri.conf.json)
-# construit les installeurs Linux et Windows, signe les mises à jour, et
-# publie la release que l'app va chercher (latest.json).
+# construit les installeurs Linux, Windows et macOS, signe les mises à jour,
+# et publie la release que l'app va chercher (latest.json), avec sa section de
+# CHANGELOG.md comme description.
 on:
   push:
     tags: ['v*']
@@ -15,7 +16,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest]
+        include:
+          - os: ubuntu-22.04
+            args: ''
+          - os: windows-latest
+            args: ''
+          # Un seul .app pour Apple Silicon et Intel ; pas de signature Apple
+          # (signature ad hoc) : la première fois, clic droit puis « Ouvrir ».
+          - os: macos-latest
+            args: --target universal-apple-darwin
     runs-on: ${{ matrix.os }}
     env:
       # Au niveau du job : un `if:` d'étape ne voit pas les secrets directement.
@@ -44,6 +53,8 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -88,14 +99,31 @@ jobs:
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
-          args: ${{ steps.wincert.outputs.args }}
+          args: ${{ steps.wincert.outputs.args }} ${{ matrix.args }}
 
-  # Publiée seulement quand les deux plateformes ont réussi : l'app ne voit
-  # jamais une release à moitié construite.
+  # Publiée seulement quand Linux et Windows ont réussi : l'app ne voit
+  # jamais une release à moitié construite. macOS ne la retient pas : s'il
+  # échoue, la release sort sans lui.
   publish:
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
+      - uses: actions/checkout@v5
+
+      - name: Linux et Windows sont là
+        run: |
+          assets=$(gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --json assets -q '.assets[].name')
+          for wanted in '\.AppImage$' '-setup\.exe$' '^latest\.json$'; do
+            echo "$assets" | grep -Eq "$wanted" || { echo "::error::il manque $wanted"; exit 1; }
+          done
+
+      - name: Notes de version (CHANGELOG.md)
+        run: |
+          awk -v tag="## ${GITHUB_REF_NAME}" '$0 == tag {keep=1; next} /^## / {keep=0} keep' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Voir les changements dans CHANGELOG.md." > notes.md
+          printf '\nL’app propose la mise à jour toute seule.\n' >> notes.md
+
+      - run: gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --notes-file notes.md --draft=false --latest

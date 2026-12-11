@@ -1,0 +1,43 @@
+# Changements
+
+L'app propose la mise à jour toute seule. Chaque section ci-dessous est
+reprise telle quelle sur la page de sa release.
+
+## v0.4.0
+
+**Nouveau**
+- **Explorateur de fichiers** des machines (SFTP par le même ssh que les terminaux ; WSL par `wsl.exe`) : naviguer, télécharger, envoyer (bouton ou glisser-déposer depuis le PC), renommer, supprimer, nouveau dossier. En onglet, ou à côté d'un terminal : il s'ouvre dans le dossier de la session Claude.
+- **Redirections de ports** par SSH, sur la page d'une machine : un port de ce PC mène à un port de la machine (un site qui y tourne, par exemple). Démarrer, arrêter, ouvrir dans le navigateur, « au démarrage ».
+- **Notes** dans la page Terminaux : en onglet ou à côté d'un terminal, enregistrées toutes seules, Ctrl S pour les mettre dans un fichier.
+- **Onglets** : glisser un onglet dans un autre (ou sur le côté d'un terminal) ; renommer (double clic ou clic droit).
+- **macOS** : l'app est construite pour Mac (Apple Silicon et Intel). Elle n'est pas signée par Apple : la première fois, clic droit sur l'app puis « Ouvrir ».
+
+**Amélioré**
+- Barre latérale : icônes devant les pages, icône du mode de connexion d'une machine, et une version réduite aux icônes.
+- Tableau de bord : les mêmes actions sur les sessions que sur la page d'un compte (redémarrer, arrêter, renommer, transférer).
+- Paramètres : titres de section plus visibles ; à l'ouverture, reprendre les onglets ou commencer sans terminal.
+- Icône de l'app en orange.
+
+**Corrigé**
+- Ce qu'un programme copie dans un terminal (le « c pour copier » de Claude, tmux, vim) arrive dans le presse-papiers.
+- Le clavier revient au terminal actif quand on revient dans l'app, même en cliquant à côté.
+- Les connexions ssh de l'app s'arrêtent avant l'installation d'une mise à jour.
+
+**Serveur** : Claude Manager attend le serveur 0.11.0-cm.5 (construit aussi pour macOS ; le service WSL reçoit un PATH correct). Les machines plus anciennes montrent le badge « màj serveur ».
+
+## v0.3.0
+
+**Nouveau**
+- **Terminaux dans l'app** : onglets, partagés entre plusieurs terminaux (de machines différentes si on veut), à réarranger en glissant ; police réglable (Ctrl + / Ctrl −), clic droit, clic milieu pour fermer.
+- **WSL** : créer une distribution pour Claude et y installer le serveur depuis l'app ; l'app ne démarre jamais une distribution arrêtée toute seule (bouton « Démarrer »).
+- **Tableau de bord** (ex-« Remote Control ») : les sessions par machine ou par compte Claude.
+- **Icônes de machine** et **couleurs de compte** à choisir depuis la barre latérale.
+- **Transférer une session** vers un autre compte de la même machine.
+- **Désinstaller le serveur** d'une machine, en demandant pour chaque dépendance installée.
+
+**Amélioré**
+- L'état de Claude (travaille, attend ta réponse, a fini) vient du serveur, et apparaît sur les onglets ; un onglet clignote quand Claude y a fini.
+- La fenêtre, la page et les onglets de terminaux reviennent à la réouverture.
+- Usage : un même compte Claude branché sur plusieurs machines n'a plus qu'une carte de limites.
+- Alertes en badges cliquables sur les machines et les sessions.
+- Paramètres des terminaux : où ouvrir le terminal d'une session, et reprendre l'onglet déjà ouvert.

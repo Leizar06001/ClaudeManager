@@ -1,6 +1,6 @@
 [package]
 name = "claude-manager"
-version = "0.3.0"
+version = "0.4.0"
 description = "Pilote les comptes et sessions Claude Code de plusieurs machines Linux depuis une seule app."
 edition = "2021"
 license = "MIT"

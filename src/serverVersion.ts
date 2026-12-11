@@ -1,7 +1,7 @@
 import type { HostInfo, HostSecurity } from './api'
 
 /** The server version (Claude Manager's fork) the app knows: Rust's remote::SERVER_VERSION, the install script's. */
-export const SERVER_VERSION = '0.11.0-cm.4'
+export const SERVER_VERSION = '0.11.0-cm.5'
 
 function parts(version: string): number[] | null {
   const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-cm\.(\d+))?/.exec(version.trim())

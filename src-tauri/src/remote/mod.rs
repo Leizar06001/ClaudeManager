@@ -63,7 +63,7 @@ fn this_computer() -> String {
 
 /// The version of the server (Claude Manager's fork) the app knows: what
 /// the install script puts on a machine, and what "update" puts there.
-pub const SERVER_VERSION: &str = "v0.11.0-cm.4";
+pub const SERVER_VERSION: &str = "v0.11.0-cm.5";
 
 /// Pairing with a host whose server listens on the host itself only:
 /// through an SSH tunnel to it, logging in as `user` (ssh's default when
