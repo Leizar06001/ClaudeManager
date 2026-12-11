@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { Columns2, PanelTopOpen, Rows2, StickyNote, X } from 'lucide-react'
+import { Columns2, FolderOpen, PanelTopOpen, Rows2, StickyNote, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api } from '../api'
@@ -14,12 +14,15 @@ import {
   mergeTab,
   moveTab,
   moveToTab,
+  openFiles,
   openNote,
   openTab,
   renameTab,
   resizeSplit,
   split,
+  splitFiles,
   splitNote,
+  updatePane,
   useTerminals,
   type Tab,
 } from '../terminal/store'
@@ -30,6 +33,7 @@ import { ActivityBadge } from './ActivityBadge'
 import { HostIcon } from './HostIcon'
 import { Popover } from './Popover'
 import { NotePane } from './NotePane'
+import { FilesPane } from './FilesPane'
 import { useContextMenu } from './ContextMenu'
 import { ask, askText } from '../dialogs'
 
@@ -94,6 +98,10 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     if (!info) return { label: '', color: null }
     if (info.note) return { label: tabs.find((tab) => panes(tab.root).includes(id))?.title ?? 'Note', color: null }
     const host = hosts.data?.find((each) => each.id === info.hostId)
+    if (info.files) {
+      const folder = info.files.path?.replace(/\/+$/, '').split('/').at(-1) || (info.files.path ? '/' : '~')
+      return { label: `${host?.label ?? info.label} · ${folder}`, color: null }
+    }
     const color = (info.account && host?.profiles[info.account]?.color) || null
     if (info.sessionId && info.account) {
       const list = sessionLists[pairs.indexOf(`${info.hostId}\n${info.account}`)]?.data
@@ -152,6 +160,18 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
   /** The tab wears the icon of its first terminal's machine, in its account's color. */
   const tabHost = (tab: Tab) => hostOf(panes(tab.root).map((id) => all[id]).find((info) => info && !info.note)?.hostId)
   const onlyNotes = (tab: Tab) => panes(tab.root).every((id) => all[id]?.note)
+  /** The folder a pane's Claude session works in (the files open there), else null: the home folder. */
+  function sessionFolder(id: string): string | null {
+    const info = all[id]
+    if (!info?.sessionId || !info.account) return null
+    const list = sessionLists[pairs.indexOf(`${info.hostId}\n${info.account}`)]?.data
+    return list?.find((each) => each.id === info.sessionId)?.cwd ?? null
+  }
+  /** The files of the machine of the tab's focused pane (a terminal's), next to it. */
+  function filesBeside(paneId: string) {
+    const info = all[paneId]
+    if (info && !info.note) splitFiles(paneId, 'right', info.files ? info.files.path : sessionFolder(paneId))
+  }
   const menu = useContextMenu()
 
   /** Closing a note throws its text away: asked first. */
@@ -242,6 +262,27 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     if (!info) return null
     const target = drag?.target?.kind === 'pane' && drag.target.id === node.id && drag.id !== node.id ? drag.target.edge : null
     const look = looks(node.id)
+    if (info.files)
+      return (
+        <div key={node.id} className={`term-frame${drag?.what === 'pane' && drag.id === node.id ? ' dragged' : ''}`} data-pane={node.id}>
+          <div className="term-bar" onPointerDown={startDrag('pane', node.id)} title="Glisser pour déplacer">
+            <FolderOpen size={13} aria-hidden />
+            <span className="grow ellipsis">{look.label}</span>
+            {tab.root.kind === 'split' && (
+              <button type="button" className="ghost icon" title="Dans un onglet à part" onClick={() => detach(node.id)}>
+                <PanelTopOpen size={14} />
+              </button>
+            )}
+            <button type="button" className="ghost icon" title="Fermer" onClick={() => closePane(node.id)}>
+              <X size={14} />
+            </button>
+          </div>
+          <div className="files-host" onPointerDown={() => focus(node.id)}>
+            <FilesPane hostId={info.hostId} path={info.files.path} onPath={(path) => updatePane(node.id, { files: { path } })} />
+          </div>
+          {target && <div className={`term-drop ${target}`} />}
+        </div>
+      )
     if (info.note)
       return (
         <div key={node.id} className={`term-frame${drag?.what === 'pane' && drag.id === node.id ? ' dragged' : ''}`} data-pane={node.id}>
@@ -280,6 +321,14 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
           </button>
           <button type="button" className="ghost icon" title="Une note à droite" onClick={() => splitNote(node.id, 'right')}>
             <StickyNote size={14} />
+          </button>
+          <button
+            type="button"
+            className="ghost icon"
+            title={info.sessionId ? 'Les fichiers à droite (le dossier de la session)' : 'Les fichiers de la machine à droite'}
+            onClick={() => filesBeside(node.id)}
+          >
+            <FolderOpen size={14} />
           </button>
           {tab.root.kind === 'split' && (
             <button type="button" className="ghost icon" title="Dans un onglet à part" onClick={() => detach(node.id)}>
@@ -343,6 +392,7 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
                   tab.title ? { label: 'Nom automatique', onClick: () => renameTab(tab.id, '') } : null,
                   'separator',
                   { label: 'Ajouter une note', onClick: () => splitNote(tab.focused, 'right') },
+                  all[tab.focused] && !all[tab.focused].note ? { label: 'Ajouter les fichiers', onClick: () => filesBeside(tab.focused) } : null,
                   'separator',
                   { label: 'Fermer l’onglet', onClick: () => closeTabAsked(tab) },
                 ])
@@ -394,6 +444,21 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
                 >
                   <HostIcon host={host} size={13} />
                   {host.label}
+                </button>
+              ))}
+              {(hosts.data ?? []).map((host) => (
+                <button
+                  key={`files-${host.id}`}
+                  type="button"
+                  data-choice
+                  className="context-item"
+                  onClick={() => {
+                    setAdding(false)
+                    openFiles(host.id, host.label)
+                  }}
+                >
+                  <FolderOpen size={13} aria-hidden />
+                  Fichiers · {host.label}
                 </button>
               ))}
               {!hosts.data?.length && <span className="muted small">Aucune machine</span>}

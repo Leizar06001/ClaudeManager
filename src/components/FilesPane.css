@@ -1,0 +1,290 @@
+/* L'explorateur de fichiers d'une machine : il remplit son parent. */
+
+.files-pane {
+  position: relative;
+  flex: 1 1 auto;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.files-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.45rem;
+  border-bottom: 1px solid var(--border);
+}
+.files-toolbar .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+.files-path {
+  flex: 1;
+  min-width: 6rem;
+  padding: 0.25rem 0.5rem;
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 0.85rem;
+}
+.files-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 0.15rem 0.15rem;
+  background: var(--border);
+}
+.files-spin svg {
+  animation: files-spin 0.9s linear infinite;
+}
+@keyframes files-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.files-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.85rem;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  border-bottom: 1px solid var(--border);
+  white-space: pre-wrap;
+}
+.files-error span {
+  flex: 1;
+}
+.files-error button {
+  padding: 0 0.2rem;
+  color: inherit;
+  line-height: 1;
+}
+
+.files-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+.files-list.waiting .files-rows {
+  opacity: 0.55;
+}
+
+/* Name, size, date: the same columns for the head and the rows. */
+.files-head,
+.files-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem 9.5rem;
+  align-items: center;
+}
+.files-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.files-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.3rem 0.6rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: left;
+}
+.files-head button:hover:not(:disabled) {
+  color: var(--text);
+}
+.files-head button.active {
+  color: var(--text);
+  font-weight: 600;
+}
+.files-head .files-col-size {
+  justify-content: flex-end;
+}
+
+.files-row {
+  min-height: 28px;
+  padding: 0 0.6rem;
+  font-size: 0.9rem;
+  cursor: default;
+  user-select: none;
+  border-left: 2px solid transparent;
+}
+.files-row:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.files-row.selected {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-left-color: var(--accent);
+}
+.files-row.drop {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+}
+.files-row.hidden .files-label {
+  opacity: 0.7;
+}
+.files-name {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.files-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.files-icon {
+  flex: none;
+  color: var(--muted);
+}
+.files-icon.dir {
+  color: var(--accent);
+}
+.files-size,
+.files-date {
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.files-size {
+  text-align: right;
+  padding-right: 0.6rem;
+}
+.files-date {
+  padding-left: 0.6rem;
+}
+
+.files-message {
+  margin: 0;
+  padding: 1rem 0.8rem;
+  font-size: 0.9rem;
+}
+.files-message .error {
+  margin: 0 0 0.6rem;
+}
+
+.files-transfers {
+  max-height: 40%;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+.files-transfer {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.35rem 0.45rem 0.35rem 0.7rem;
+  font-size: 0.85rem;
+}
+.files-transfer + .files-transfer {
+  border-top: 1px solid var(--border);
+}
+.files-transfer > svg {
+  flex: none;
+  color: var(--accent);
+}
+.files-transfer.error > svg {
+  color: var(--danger);
+}
+.files-transfer .files-done {
+  color: var(--ok);
+}
+.files-transfer-main {
+  flex: 1;
+  min-width: 0;
+}
+.files-transfer-line {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+}
+.files-transfer-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.files-transfer-info {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.files-transfer-file {
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.files-transfer .error {
+  margin-top: 0.15rem;
+}
+.files-progress {
+  height: 4px;
+  margin-top: 0.3rem;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.files-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+
+.files-status {
+  padding: 0.2rem 0.7rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Files dragged from this computer over the pane. */
+.files-pane.dropping::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  pointer-events: none;
+}
+.files-drop {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  max-width: calc(100% - 2rem);
+  padding: 0.35rem 0.8rem;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}

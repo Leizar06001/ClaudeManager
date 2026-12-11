@@ -12,7 +12,7 @@ import { useAttention } from '../activity'
 import { useFavorites } from '../favorites'
 import { ask, askText, tell } from '../dialogs'
 import { HostBadges } from './HostBadges'
-import { openInApp, useTerminals } from '../terminal/store'
+import { openFiles, openInApp, useTerminals } from '../terminal/store'
 import { ColorChooser } from './ColorChooser'
 import { HostIcon, IconChooser, useSaveHost } from './HostIcon'
 
@@ -146,6 +146,7 @@ function HostEntry({
       { label: 'Ouvrir', onClick: () => onSelect({ kind: 'host', hostId: host.id }) },
       { label: host.wslDistro ? 'Terminal' : 'Terminal SSH', onClick: () => openInApp(host.id, host.label) },
       { label: 'Terminal externe', onClick: () => void change(() => api.openShell(host.id)) },
+      { label: 'Fichiers', onClick: () => openFiles(host.id, host.label) },
       {
         label: 'Renommer…',
         onClick: async () => {

@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import { api, errorMessage, isWslStopped, type TermRun } from '../api'
+import { useQueryClient } from '@tanstack/react-query'
+
+import { api, errorMessage, isWslStopped, type RemoteSession, type TermRun } from '../api'
 import { color256 } from '../ansi'
 import { pieces } from '../terminal/cells'
 import { keyBytes, pasteBytes, wheelBytes } from '../terminal/keys'
@@ -10,6 +12,7 @@ import {
   listenOnce,
   setFontSize,
   split,
+  splitFiles,
   splitNote,
   updatePane,
   useFontSize,
@@ -91,6 +94,12 @@ export function TerminalPane({
   const box = useRef<HTMLDivElement>(null)
   const frame = useFrame(info.termId)
   const menu = useContextMenu()
+  const queryClient = useQueryClient()
+  /** The folder its Claude session works in (from the lists already loaded), else the home folder. */
+  const sessionFolder = () =>
+    (info.sessionId && info.account
+      ? queryClient.getQueryData<RemoteSession[]>(['sessions', info.hostId, info.account])?.find((each) => each.id === info.sessionId)?.cwd
+      : null) ?? null
   const fontSize = useFontSize()
   const LINE_HEIGHT = Math.round(fontSize * 1.3)
   const width = useMemo(() => charWidth(fontSize), [fontSize])
@@ -199,6 +208,7 @@ export function TerminalPane({
       { label: 'Partager à droite', onClick: () => split(info.id, 'right') },
       { label: 'Partager en bas', onClick: () => split(info.id, 'bottom') },
       { label: 'Une note à droite', onClick: () => splitNote(info.id, 'right') },
+      { label: 'Les fichiers à droite', onClick: () => splitFiles(info.id, 'right', sessionFolder()) },
       inSplit ? { label: 'Dans un onglet à part', onClick: () => detach(info.id) } : null,
       'separator',
       { label: 'Police plus grande (Ctrl +)', onClick: () => zoom(1) },

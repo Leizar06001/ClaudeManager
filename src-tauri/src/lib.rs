@@ -2,6 +2,7 @@ mod commands;
 mod discover;
 mod claude_config;
 mod error;
+mod files;
 mod notes;
 mod paths;
 mod port_forward;
@@ -140,6 +141,13 @@ pub fn run() {
             commands::port_forward_start,
             commands::port_forward_stop,
             commands::open_local_port,
+            files::files_list,
+            files::files_mkdir,
+            files::files_rename,
+            files::files_delete,
+            files::files_download,
+            files::files_upload,
+            files::files_cancel,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Claude Manager")

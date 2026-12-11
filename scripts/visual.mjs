@@ -296,7 +296,7 @@ try {
   })
   if (!onScreen) failures.push('the new terminal menu is hidden or cut off')
   const tabsBeforeAdd = await page.locator('.term-tab').count()
-  await addMenu.getByRole('button', { name: 'vps-ovh' }).click()
+  await addMenu.getByRole('button', { name: 'vps-ovh', exact: true }).click()
   if ((await page.locator('.term-tab').count()) !== tabsBeforeAdd + 1) failures.push('choosing a machine in the menu did not open a tab')
   // Each tab wears its machine's icon: the one just chosen for vps-ovh.
   if (!(await page.locator('.term-tab', { hasText: 'vps-ovh' }).locator('[data-icon="rocket"]').count()))
@@ -572,6 +572,21 @@ try {
   await forward.getByText('arrêtée').waitFor()
   await forward.getByRole('button', { name: 'Retirer' }).click()
   await forwards.getByText('Aucune.').waitFor()
+
+  // The machine's files, in a tab: its home, a folder, a download.
+  await page.locator('.page-head').getByRole('button', { name: 'Fichiers' }).click()
+  await page.locator('.files-row[data-name="projets"]').waitFor()
+  if ((await page.locator('.files-path').inputValue()) !== '/home/alex') failures.push('the files did not open in the home folder')
+  await page.locator('.files-row[data-name="projets"]').click()
+  await page.locator('.files-row[data-name="parser"]').waitFor()
+  await shot('24-files')
+  await page.locator('.files-row[data-name="notes-reunion.md"]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Télécharger…' }).click()
+  await page.locator('.files-transfer.done', { hasText: 'Terminé' }).waitFor()
+  // Beside a terminal, from its bar's folder icon.
+  await page.locator('.term-tab').first().click()
+  await page.locator('.term-tab-body:not([hidden]) .term-frame').first().getByTitle(/fichiers/i).click()
+  if ((await page.locator('.term-tab-body:not([hidden]) .files-row').count()) === 0) failures.push('the files did not open beside the terminal')
 
   // The sidebar reduced to its icons: still goes everywhere.
   await page.getByRole('button', { name: 'Réduire la barre' }).click()

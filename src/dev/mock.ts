@@ -5,6 +5,7 @@ import { emit } from '@tauri-apps/api/event'
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 
 import type { RcServer, RemoteAccount, RemoteHost, RemoteSession, WindowScreen } from '../api'
+import { mockFiles } from './mockFiles'
 
 const now = Date.now()
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString()
@@ -332,6 +333,9 @@ let settings = { theme: 'system', refreshSeconds: 5, autoUpdate: true, defaultSs
 
 function reply(cmd: string, args: Record<string, unknown>): unknown {
   const key = `${args.hostId}/${args.account}`
+  // The file explorer's commands, and its own dialogs.
+  const files = mockFiles(cmd, args)
+  if (files !== undefined) return files
   switch (cmd) {
     case 'hosts_list':
       // Copies, as from the real app: a change then shows as new data.

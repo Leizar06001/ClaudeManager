@@ -13,7 +13,7 @@ import { Badge, ErrorText, useAction } from './ui'
 import { effortModels } from '../claudeModels'
 import { useRefreshInterval, useSettings } from '../settings'
 import { ask, askText } from '../dialogs'
-import { openInApp } from '../terminal/store'
+import { openFiles, openInApp } from '../terminal/store'
 import { WslStopped } from './WslStart'
 import { IconChooser } from './HostIcon'
 import { PortForwards } from './PortForwards'
@@ -107,6 +107,9 @@ export function HostView({
         <div className="actions">
           <button type="button" onClick={() => openInApp(host.id, host.label)}>
             {host.wslDistro ? 'Terminal' : 'Terminal SSH'}
+          </button>
+          <button type="button" onClick={() => openFiles(host.id, host.label)}>
+            Fichiers
           </button>
           <button type="button" onClick={rename}>
             Renommer
