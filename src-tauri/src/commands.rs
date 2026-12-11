@@ -989,3 +989,25 @@ pub fn open_claude_url(app: AppHandle, url: String) -> AppResult<()> {
     }
     open(&app, &url)
 }
+
+#[tauri::command]
+pub fn note_read(id: String) -> AppResult<String> {
+    crate::notes::read(&id)
+}
+
+#[tauri::command]
+pub fn note_write(id: String, text: String) -> AppResult<()> {
+    crate::notes::write(&id, &text)
+}
+
+#[tauri::command]
+pub fn note_delete(id: String) -> AppResult<()> {
+    crate::notes::delete(&id)
+}
+
+/// A note saved where the user chose (the path comes from the save dialog).
+#[tauri::command]
+pub fn note_export(path: String, text: String) -> AppResult<()> {
+    std::fs::write(path, text)?;
+    Ok(())
+}

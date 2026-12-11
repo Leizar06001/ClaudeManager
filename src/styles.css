@@ -141,8 +141,16 @@ textarea {
   overflow: auto;
 }
 .brand {
+  position: relative;
   font-weight: 700;
-  padding: 0.25rem 0.5rem 0.75rem;
+  text-align: center;
+  padding: 0.25rem 1.75rem 0.75rem;
+}
+.brand .collapse-button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  padding: 0.2rem;
 }
 .nav-section {
   font-size: 0.75rem;
@@ -1746,4 +1754,107 @@ h1 .icon-chooser {
 
 .contents {
   display: contents;
+}
+
+/* Barre de côté : icônes devant les pages, mode de connexion d'une machine. */
+.nav-icon {
+  flex: none;
+  color: var(--muted);
+}
+.nav-item.active .nav-icon {
+  color: var(--text);
+}
+.connection {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+/* Réduite : les icônes et les carrés de couleur, sans texte ; rien n'y est modifiable. */
+.app.collapsed {
+  grid-template-columns: 56px 1fr;
+}
+.sidebar.collapsed {
+  padding: 0.75rem 0.35rem;
+}
+.sidebar.collapsed .label,
+.sidebar.collapsed .badge-link,
+.sidebar.collapsed .count:not(.attention) {
+  display: none;
+}
+.sidebar.collapsed .brand {
+  padding: 0.25rem 0 0.75rem;
+  min-height: 1.6rem;
+}
+.sidebar.collapsed .brand .collapse-button {
+  position: static;
+}
+.sidebar.collapsed .nav-section {
+  height: 1px;
+  margin: 0.5rem 0.25rem;
+  padding: 0;
+  background: var(--border);
+}
+.sidebar.collapsed .nav-item {
+  position: relative;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.4rem 0.25rem;
+}
+.sidebar.collapsed .nav-item.sub {
+  padding-left: 0.25rem;
+}
+.sidebar.collapsed .count.attention {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  min-width: 0;
+  padding: 0 0.3rem;
+  font-size: 0.6rem;
+}
+.sidebar.collapsed .pair-button {
+  padding: 0.35rem 0;
+}
+
+/* Une note, dans la page Terminaux. */
+.note-pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.note-pane textarea {
+  flex: 1;
+  resize: none;
+  border: 0;
+  border-radius: 0 0 6px 6px;
+  padding: 0.6rem 2.25rem 0.6rem 0.75rem;
+  font: 13px/1.5 var(--mono, ui-monospace, monospace);
+  background: var(--panel);
+  color: var(--text);
+  outline: none;
+}
+.note-save {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.6rem;
+  opacity: 0.6;
+}
+.note-save:hover {
+  opacity: 1;
+}
+.note-error {
+  position: absolute;
+  bottom: 0.25rem;
+  left: 0.75rem;
+  margin: 0;
+}
+
+/* Paramètres : des titres de section qui se voient. */
+.settings-page .card > h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--accent);
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.35rem;
+  border-bottom: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
 }

@@ -2,6 +2,7 @@ mod commands;
 mod discover;
 mod claude_config;
 mod error;
+mod notes;
 mod paths;
 mod remote;
 mod settings;
@@ -22,6 +23,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             ssh::events::set_app(app.handle().clone());
             // Keys unlocked for a while are locked again when their time is
@@ -58,6 +60,10 @@ pub fn run() {
             commands::session_restart,
             commands::session_stop,
             commands::session_rename,
+            commands::note_read,
+            commands::note_write,
+            commands::note_delete,
+            commands::note_export,
             commands::session_transfer_plan,
             commands::session_transfer,
             commands::session_archive,

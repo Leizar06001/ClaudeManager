@@ -29,7 +29,7 @@ export function WslStopped({ host }: { host: RemoteHost }) {
   return (
     <div className="row">
       <span className="grow">
-        {host.wslDistro} (WSL) est arrêtée. L’app ne la démarre pas toute seule : c’est à toi de le faire.
+        {host.wslDistro} (WSL) est arrêtée.
       </span>
       <button type="button" className="primary" onClick={start} disabled={busy}>
         {busy ? 'Démarrage…' : `Démarrer ${host.wslDistro}`}

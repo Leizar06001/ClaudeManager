@@ -58,6 +58,12 @@ export function App() {
   }, [selection])
   useEffect(() => onShow(() => setSelection({ kind: 'terminals' })), [])
   const [pairing, setPairing] = useState(false)
+  // The sidebar reduced to its icons, kept between runs.
+  const [collapsed, setCollapsedState] = useState(() => localStorage.getItem('sidebarCollapsed') === '1')
+  const setCollapsed = (next: boolean) => {
+    localStorage.setItem('sidebarCollapsed', next ? '1' : '0')
+    setCollapsedState(next)
+  }
   const hosts = useQuery({ queryKey: ['hosts'], queryFn: api.hostsList })
 
   const [palette, setPalette] = useState(false)
@@ -98,13 +104,15 @@ export function App() {
   }, [selection, hosts.data, host])
 
   return (
-    <div className="app">
+    <div className={collapsed ? 'app collapsed' : 'app'}>
       <DialogHost />
       <Sidebar
         hosts={hosts.data ?? []}
         selection={selection}
         onSelect={setSelection}
         onPair={() => setPairing(true)}
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
       />
       <main className="main">
         <TailscaleCheck />

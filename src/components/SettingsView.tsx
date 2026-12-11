@@ -92,8 +92,11 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
     }
   }
 
+  // Read before the app's tabs are put back, so kept in the browser storage rather than in the settings file.
+  const [restoreTabs, setRestoreTabs] = useState(() => localStorage.getItem('restoreTabs') !== '0')
+
   return (
-    <div className="page">
+    <div className="page settings-page">
       <header className="page-head">
         <h1>Paramètres</h1>
       </header>
@@ -153,6 +156,31 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
               ] as [boolean, string][]
             ).map(([value, label]) => (
               <button key={label} type="button" className={settings.terminalReuse === value ? 'active' : ''} onClick={() => set({ terminalReuse: value })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row
+          label="À l’ouverture de l’app"
+          help="Reprendre les onglets de terminaux de la dernière fois (ils se reconnectent), ou commencer sans terminal. Les notes sont toujours gardées."
+        >
+          <div className="segmented">
+            {(
+              [
+                [true, 'Reprendre les onglets'],
+                [false, 'Commencer sans terminal'],
+              ] as [boolean, string][]
+            ).map(([value, label]) => (
+              <button
+                key={label}
+                type="button"
+                className={restoreTabs === value ? 'active' : ''}
+                onClick={() => {
+                  setRestoreTabs(value)
+                  localStorage.setItem('restoreTabs', value ? '1' : '0')
+                }}
+              >
                 {label}
               </button>
             ))}

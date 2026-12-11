@@ -11,6 +11,7 @@
     "process:allow-restart",
     "clipboard-manager:allow-read-text",
     "clipboard-manager:allow-write-text",
-    "notification:default"
+    "notification:default",
+    "dialog:allow-save"
   ]
 }

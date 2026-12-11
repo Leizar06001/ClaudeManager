@@ -10,6 +10,7 @@ import {
   listenOnce,
   setFontSize,
   split,
+  splitNote,
   updatePane,
   useFontSize,
   useFrame,
@@ -197,6 +198,7 @@ export function TerminalPane({
       'separator',
       { label: 'Partager à droite', onClick: () => split(info.id, 'right') },
       { label: 'Partager en bas', onClick: () => split(info.id, 'bottom') },
+      { label: 'Une note à droite', onClick: () => splitNote(info.id, 'right') },
       inSplit ? { label: 'Dans un onglet à part', onClick: () => detach(info.id) } : null,
       'separator',
       { label: 'Police plus grande (Ctrl +)', onClick: () => zoom(1) },
@@ -281,6 +283,7 @@ export function TerminalPane({
     <div
       ref={box}
       className={focused ? 'term-pane focused' : 'term-pane'}
+      data-focus
       tabIndex={0}
       style={{ font: `${fontSize}px/${LINE_HEIGHT}px ${FONT}` }}
       onKeyDown={onKeyDown}
@@ -297,7 +300,7 @@ export function TerminalPane({
       {info.error &&
         (info.wslStopped ? (
           <p className="term-note">
-            {info.error} L’app ne la démarre pas toute seule.{' '}
+            {info.error}{' '}
             <button type="button" className="primary" disabled={starting} onClick={() => void startWsl()}>
               {starting ? 'Démarrage…' : 'Démarrer'}
             </button>

@@ -508,6 +508,16 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return { running: [], destinationNewer: false, memory: [] }
     case 'session_transfer':
       return { moved: true }
+    case 'note_read':
+      return localStorage.getItem(`demo-note-${(args as { id: string }).id}`) ?? ''
+    case 'note_write':
+      localStorage.setItem(`demo-note-${(args as { id: string }).id}`, (args as { text: string }).text)
+      return null
+    case 'note_delete':
+      localStorage.removeItem(`demo-note-${(args as { id: string }).id}`)
+      return null
+    case 'note_export':
+      return null
     case 'wsl_start':
       return new Promise((resolve) => setTimeout(() => resolve(null), 600))
     case 'terminal_close':
@@ -681,6 +691,8 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
     case 'settings_set':
       settings = { ...settings, ...((args.settings as object) ?? {}) }
       return settings
+    case 'plugin:dialog|save':
+      return null
     case 'plugin:app|version':
       return '0.1.1'
     case 'plugin:updater|check':

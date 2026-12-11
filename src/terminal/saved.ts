@@ -8,6 +8,8 @@ function panes(node: LayoutNode): string[] {
 /** What's kept of a pane between runs: where it was, not its live state. */
 export interface SavedPane {
   hostId: string
+  /** A note instead of a terminal: its file's id. */
+  note?: string
   label: string
   attach: string | null
   account: string | null
@@ -15,7 +17,7 @@ export interface SavedPane {
 }
 
 export interface SavedTabs {
-  tabs: { id: string; root: LayoutNode; focused: string }[]
+  tabs: { id: string; root: LayoutNode; focused: string; title?: string }[]
   active: string | null
   panes: Record<string, SavedPane>
 }
@@ -33,7 +35,7 @@ export function restoredState<P extends SavedPane>(text: string | null): Restore
   try {
     const saved = JSON.parse(text ?? 'null') as SavedTabs | null
     if (!saved || !Array.isArray(saved.tabs) || typeof saved.panes !== 'object') return empty
-    const tabs = saved.tabs.filter((tab) => panes(tab.root).length > 0 && panes(tab.root).every((id) => saved.panes[id]?.hostId))
+    const tabs = saved.tabs.filter((tab) => panes(tab.root).length > 0 && panes(tab.root).every((id) => saved.panes[id]?.hostId || saved.panes[id]?.note))
     if (tabs.length === 0) return empty
     const kept: Record<string, P> = {}
     for (const tab of tabs)

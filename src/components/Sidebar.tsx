@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Settings, Star } from 'lucide-react'
+import { ChartColumn, Globe, KeyRound, LayoutDashboard, Monitor, PanelLeftClose, PanelLeftOpen, Settings, SquareTerminal, Star, Waypoints } from 'lucide-react'
 import { useState } from 'react'
 
 import { api, errorMessage, type RemoteHost } from '../api'
@@ -14,58 +14,96 @@ import { ask, askText, tell } from '../dialogs'
 import { HostBadges } from './HostBadges'
 import { openInApp, useTerminals } from '../terminal/store'
 import { ColorChooser } from './ColorChooser'
-import { IconChooser, useSaveHost } from './HostIcon'
+import { HostIcon, IconChooser, useSaveHost } from './HostIcon'
+
+/** How the app reaches the machine, for the icon beside its name. */
+function connection(host: RemoteHost): { icon: typeof Globe; title: string } {
+  if (host.wslDistro) return { icon: Monitor, title: `Ce PC : la distribution WSL ${host.wslDistro}` }
+  if (host.tunnelPort !== null) return { icon: KeyRound, title: 'Par un tunnel SSH' }
+  const address = (host.lastGoodAddress ?? host.addresses[0] ?? '').split(':')[0]
+  const [a, b] = address.split('.').map(Number)
+  if (address.endsWith('.ts.net') || (a === 100 && b >= 64 && b <= 127)) return { icon: Waypoints, title: `Par Tailscale (${address})` }
+  return { icon: Globe, title: `En direct (${address})` }
+}
 
 export function Sidebar({
   hosts,
   selection,
   onSelect,
   onPair,
+  collapsed,
+  onCollapse,
 }: {
   hosts: RemoteHost[]
   selection: Selection
   onSelect: (selection: Selection) => void
   onPair: () => void
+  /** Icons and color squares only (not editable there). */
+  collapsed: boolean
+  onCollapse: (collapsed: boolean) => void
 }) {
   return (
-    <nav className="sidebar">
-      <div className="brand">Claude Manager</div>
+    <nav className={collapsed ? 'sidebar collapsed' : 'sidebar'}>
+      <div className="brand">
+        <span className="label">Claude Manager</span>
+        <button
+          type="button"
+          className="ghost icon collapse-button"
+          title={collapsed ? 'Déplier la barre' : 'Réduire la barre'}
+          aria-label={collapsed ? 'Déplier la barre' : 'Réduire la barre'}
+          onClick={() => onCollapse(!collapsed)}
+        >
+          {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        </button>
+      </div>
       <button
         type="button"
         className={selection.kind === 'overview' ? 'nav-item active' : 'nav-item'}
+        title={collapsed ? 'Tableau de bord' : undefined}
         onClick={() => onSelect({ kind: 'overview' })}
       >
-        Tableau de bord
+        <LayoutDashboard size={15} aria-hidden className="nav-icon" />
+        <span className="label">Tableau de bord</span>
       </button>
       <button
         type="button"
         className={selection.kind === 'usage' ? 'nav-item active' : 'nav-item'}
+        title={collapsed ? 'Usage' : undefined}
         onClick={() => onSelect({ kind: 'usage' })}
       >
-        Usage
+        <ChartColumn size={15} aria-hidden className="nav-icon" />
+        <span className="label">Usage</span>
       </button>
-      <TerminalsNav active={selection.kind === 'terminals'} onSelect={onSelect} />
-      <Favorites hosts={hosts} onSelect={onSelect} />
-      <div className="nav-section">Machines</div>
+      <TerminalsNav active={selection.kind === 'terminals'} collapsed={collapsed} onSelect={onSelect} />
+      <Favorites hosts={hosts} collapsed={collapsed} onSelect={onSelect} />
+      <div className="nav-section">
+        <span className="label">Machines</span>
+      </div>
       {hosts.map((host) => (
-        <HostEntry key={host.id} host={host} selection={selection} onSelect={onSelect} />
+        <HostEntry key={host.id} host={host} selection={selection} collapsed={collapsed} onSelect={onSelect} />
       ))}
-      {hosts.length === 0 && <p className="muted small pad-x">Aucune machine appairée.</p>}
+      {hosts.length === 0 && !collapsed && <p className="muted small pad-x">Aucune machine appairée.</p>}
       <div className="sidebar-foot">
-        <button type="button" className="pair-button" onClick={onPair}>
-          + Appairer une machine
+        <button type="button" className="pair-button" title={collapsed ? 'Appairer une machine' : undefined} onClick={onPair}>
+          +<span className="label"> Appairer une machine</span>
         </button>
         <button
           type="button"
           className={selection.kind === 'settings' ? 'nav-item active settings-link' : 'nav-item settings-link'}
+          title={collapsed ? 'Paramètres' : undefined}
           onClick={() => onSelect({ kind: 'settings' })}
         >
-          <Settings size={15} aria-hidden /> Paramètres
+          <Settings size={15} aria-hidden className="nav-icon" />
+          <span className="label">Paramètres</span>
         </button>
-        <div className="small muted pad-x">
-          <kbd>{MOD}</kbd> <kbd>K</kbd> pour aller n’importe où
-        </div>
-        <UpdateBanner />
+        {!collapsed && (
+          <>
+            <div className="small muted pad-x">
+              <kbd>{MOD}</kbd> <kbd>K</kbd> pour aller n’importe où
+            </div>
+            <UpdateBanner />
+          </>
+        )}
       </div>
     </nav>
   )
@@ -74,10 +112,12 @@ export function Sidebar({
 function HostEntry({
   host,
   selection,
+  collapsed,
   onSelect,
 }: {
   host: RemoteHost
   selection: Selection
+  collapsed: boolean
   onSelect: (selection: Selection) => void
 }) {
   const accountsRefresh = useRefreshInterval(3)
@@ -146,12 +186,13 @@ function HostEntry({
         className={hostActive ? 'nav-item active' : 'nav-item'}
         onClick={() => onSelect({ kind: 'host', hostId: host.id })}
         onContextMenu={hostMenu}
-        title={accounts.isError ? 'Injoignable' : host.hostname}
+        title={collapsed ? `${host.label}${accounts.isError ? ' : injoignable' : ''}` : accounts.isError ? 'Injoignable' : host.hostname}
       >
         <span className={`dot ${status}`} />
-        <IconChooser host={host} />
-        <span className="grow">{host.label}</span>
-        <HostBadges host={host} onSelect={onSelect} first />
+        {collapsed ? <HostIcon host={host} /> : <IconChooser host={host} />}
+        <span className="grow label">{host.label}</span>
+        {!collapsed && <Connection host={host} />}
+        {!collapsed && <HostBadges host={host} onSelect={onSelect} first />}
       </button>
       {accounts.data?.map((account) => {
         const active =
@@ -172,14 +213,22 @@ function HostEntry({
                 menu.copy('Copier le dossier de config', account.configDir),
               ])
             }
-            title={account.account?.email ?? (account.signedIn ? '' : 'Non connecté')}
+            title={
+              collapsed
+                ? `${account.name} · ${host.label}${account.account?.email ? `\n${account.account.email}` : ''}`
+                : (account.account?.email ?? (account.signedIn ? '' : 'Non connecté'))
+            }
           >
-            <ColorChooser
-              color={color}
-              onChange={(value) => void save(() => api.accountSetColor({ hostId: host.id, account: account.name, color: value }))}
-            />
-            <span className="grow">{account.name}</span>
-            {!account.signedIn && <span className="warn-text small">!</span>}
+            {collapsed ? (
+              <span className="swatch" style={{ background: color }} />
+            ) : (
+              <ColorChooser
+                color={color}
+                onChange={(value) => void save(() => api.accountSetColor({ hostId: host.id, account: account.name, color: value }))}
+              />
+            )}
+            <span className="grow label">{account.name}</span>
+            {!account.signedIn && <span className="warn-text small label">!</span>}
             <AttentionCount hostId={host.id} account={account.name} />
             {account.runningSessions > 0 && <span className="count">{account.runningSessions}</span>}
           </button>
@@ -189,8 +238,26 @@ function HostEntry({
   )
 }
 
+/** The icon of how the app reaches the machine. */
+function Connection({ host }: { host: RemoteHost }) {
+  const { icon: Icon, title } = connection(host)
+  return (
+    <span className="connection" title={title} aria-label={title}>
+      <Icon size={12} aria-hidden />
+    </span>
+  )
+}
+
 /** Folders to start a session in with one click. */
-function Favorites({ hosts, onSelect }: { hosts: RemoteHost[]; onSelect: (selection: Selection) => void }) {
+function Favorites({
+  hosts,
+  collapsed,
+  onSelect,
+}: {
+  hosts: RemoteHost[]
+  collapsed: boolean
+  onSelect: (selection: Selection) => void
+}) {
   const { favorites, launch, remove, rename } = useFavorites()
   const menu = useContextMenu()
   const [busy, setBusy] = useState<string | null>(null)
@@ -219,7 +286,9 @@ function Favorites({ hosts, onSelect }: { hosts: RemoteHost[]; onSelect: (select
 
   return (
     <>
-      <div className="nav-section">Favoris</div>
+      <div className="nav-section">
+        <span className="label">Favoris</span>
+      </div>
       {favorites.map((favorite) => {
         const host = hosts.find((h) => h.id === favorite.hostId)
         return (
@@ -228,7 +297,7 @@ function Favorites({ hosts, onSelect }: { hosts: RemoteHost[]; onSelect: (select
             type="button"
             className="nav-item sub favorite"
             disabled={busy !== null || !host}
-            title={`Démarrer une session dans ${favorite.cwd}\n${host?.label ?? 'machine retirée'} · ${favorite.account}`}
+            title={`${collapsed ? `${favorite.name}\n` : ''}Démarrer une session dans ${favorite.cwd}\n${host?.label ?? 'machine retirée'} · ${favorite.account}`}
             onClick={() => start(favorite.id)}
             onContextMenu={(event) =>
               menu.open(event, [
@@ -247,7 +316,7 @@ function Favorites({ hosts, onSelect }: { hosts: RemoteHost[]; onSelect: (select
             }
           >
             <Star size={13} aria-hidden className="favorite-star" />
-            <span className="grow ellipsis">{busy === favorite.id ? 'Démarrage…' : favorite.name}</span>
+            <span className="grow ellipsis label">{busy === favorite.id ? 'Démarrage…' : favorite.name}</span>
           </button>
         )
       })}
@@ -268,12 +337,26 @@ function AttentionCount({ hostId, account }: { hostId: string; account: string }
 }
 
 /** The app's terminals, and how many are open. */
-function TerminalsNav({ active, onSelect }: { active: boolean; onSelect: (selection: Selection) => void }) {
+function TerminalsNav({
+  active,
+  collapsed,
+  onSelect,
+}: {
+  active: boolean
+  collapsed: boolean
+  onSelect: (selection: Selection) => void
+}) {
   const { panes } = useTerminals()
-  const count = Object.keys(panes).length
+  const count = Object.values(panes).filter((info) => !info.note).length
   return (
-    <button type="button" className={active ? 'nav-item active' : 'nav-item'} onClick={() => onSelect({ kind: 'terminals' })}>
-      <span className="grow">Terminaux</span>
+    <button
+      type="button"
+      className={active ? 'nav-item active' : 'nav-item'}
+      title={collapsed ? 'Terminaux' : undefined}
+      onClick={() => onSelect({ kind: 'terminals' })}
+    >
+      <SquareTerminal size={15} aria-hidden className="nav-icon" />
+      <span className="grow label">Terminaux</span>
       {count > 0 && <span className="count">{count}</span>}
     </button>
   )

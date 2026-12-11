@@ -1,9 +1,9 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { Columns2, PanelTopOpen, Rows2, X } from 'lucide-react'
+import { Columns2, PanelTopOpen, Rows2, StickyNote, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api } from '../api'
-import { edgeAt, panes, type Edge, type LayoutNode } from '../terminal/layout'
+import { edgeAt, pane, panes, type Edge, type LayoutNode } from '../terminal/layout'
 import {
   activate,
   closePane,
@@ -11,11 +11,15 @@ import {
   detach,
   focus,
   movePane,
+  mergeTab,
   moveTab,
   moveToTab,
+  openNote,
   openTab,
+  renameTab,
   resizeSplit,
   split,
+  splitNote,
   useTerminals,
   type Tab,
 } from '../terminal/store'
@@ -25,6 +29,9 @@ import { markSeen, shownActivity, useActivityVersion } from '../activity'
 import { ActivityBadge } from './ActivityBadge'
 import { HostIcon } from './HostIcon'
 import { Popover } from './Popover'
+import { NotePane } from './NotePane'
+import { useContextMenu } from './ContextMenu'
+import { ask, askText } from '../dialogs'
 
 /**
  * Where a dragged pane would land (a pane's side, a tab), or where a
@@ -49,6 +56,7 @@ interface Look {
 }
 
 function tabTitle(tab: Tab, looks: (id: string) => Look): string {
+  if (tab.title) return tab.title
   const names = panes(tab.root).map((id) => looks(id).label.split(' · ').at(-1) ?? '')
   return names.length > 2 ? `${names[0]} + ${names.length - 1}` : names.join(' | ')
 }
@@ -84,6 +92,7 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
   function looks(id: string): Look {
     const info = all[id]
     if (!info) return { label: '', color: null }
+    if (info.note) return { label: tabs.find((tab) => panes(tab.root).includes(id))?.title ?? 'Note', color: null }
     const host = hosts.data?.find((each) => each.id === info.hostId)
     const color = (info.account && host?.profiles[info.account]?.color) || null
     if (info.sessionId && info.account) {
@@ -102,6 +111,25 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     })
     return (['question', 'done', 'working'] as const).find((state) => shown.includes(state)) ?? null
   }
+  // Back in the app, wherever the click: the keyboard goes to the pane in view (unless a text field took it).
+  useEffect(() => {
+    if (hidden) return
+    let frame = 0
+    const refocus = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        if (document.activeElement?.closest('input, textarea, select, [contenteditable], [role="dialog"], .palette')) return
+        const tab = tabs.find((each) => each.id === active)
+        if (tab) document.querySelector<HTMLElement>(`[data-pane="${tab.focused}"] [data-focus]`)?.focus({ preventScroll: true })
+      })
+    }
+    window.addEventListener('focus', refocus)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('focus', refocus)
+    }
+  }, [hidden, active, tabs])
+
   // The tab in view, in a window that has the focus: what Claude finished there is seen.
   useEffect(() => {
     if (hidden || !active) return
@@ -122,7 +150,21 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
   }
   const hostOf = (hostId: string | undefined) => hosts.data?.find((each) => each.id === hostId)
   /** The tab wears the icon of its first terminal's machine, in its account's color. */
-  const tabHost = (tab: Tab) => hostOf(all[panes(tab.root)[0]]?.hostId)
+  const tabHost = (tab: Tab) => hostOf(panes(tab.root).map((id) => all[id]).find((info) => info && !info.note)?.hostId)
+  const onlyNotes = (tab: Tab) => panes(tab.root).every((id) => all[id]?.note)
+  const menu = useContextMenu()
+
+  /** Closing a note throws its text away: asked first. */
+  async function closing(ids: string[], close: () => void) {
+    if (ids.some((id) => all[id]?.note) && !(await ask('Fermer ? Le texte de la note sera effacé (Ctrl S pour le mettre dans un fichier avant).', { ok: 'Fermer', danger: true })))
+      return
+    close()
+  }
+  const closeTabAsked = (tab: Tab) => void closing(panes(tab.root), () => closeTab(tab.id))
+  async function rename(tab: Tab) {
+    const title = await askText('Nom de l’onglet (vide : celui de ses terminaux)', tabTitle(tab, looks))
+    if (title !== null) renameTab(tab.id, title)
+  }
 
   // The pointer while dragging: what's under it, then the drop.
   useEffect(() => {
@@ -133,9 +175,18 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
       const paneBox = under?.closest<HTMLElement>('[data-pane]')
       let target: Target = null
       if (dragRef.current?.what === 'tab') {
+        const moved = dragRef.current.id
         if (tab) {
+          // Its sides: before or after. Its middle: into that tab.
           const rect = tab.getBoundingClientRect()
-          target = { kind: 'order', id: tab.dataset.tab!, after: event.clientX > rect.left + rect.width / 2 }
+          const at = (event.clientX - rect.left) / rect.width
+          target =
+            at > 0.3 && at < 0.7 && tab.dataset.tab !== moved
+              ? { kind: 'tab', id: tab.dataset.tab! }
+              : { kind: 'order', id: tab.dataset.tab!, after: at >= 0.5 }
+        } else if (paneBox && !panes(tabs.find((each) => each.id === moved)?.root ?? pane('')).includes(paneBox.dataset.pane!)) {
+          const rect = paneBox.getBoundingClientRect()
+          target = { kind: 'pane', id: paneBox.dataset.pane!, edge: edgeAt(event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height) }
         }
       } else if (tab) target = { kind: 'tab', id: tab.dataset.tab! }
       else if (paneBox) {
@@ -148,8 +199,13 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     const onUp = () => {
       const before = dragRef.current
       const target = before?.target
-      if (before && target?.kind === 'pane' && target.id !== before.id) movePane(before.id, target.id, target.edge)
-      if (before && target?.kind === 'tab') moveToTab(before.id, target.id)
+      if (before?.what === 'tab') {
+        if (target?.kind === 'tab') mergeTab(before.id, { tabId: target.id })
+        if (target?.kind === 'pane') mergeTab(before.id, { paneId: target.id, edge: target.edge })
+      } else {
+        if (before && target?.kind === 'pane' && target.id !== before.id) movePane(before.id, target.id, target.edge)
+        if (before && target?.kind === 'tab') moveToTab(before.id, target.id)
+      }
       if (before && target?.kind === 'order') moveTab(before.id, target.id, target.after)
       setDrag(null)
     }
@@ -186,6 +242,30 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     if (!info) return null
     const target = drag?.target?.kind === 'pane' && drag.target.id === node.id && drag.id !== node.id ? drag.target.edge : null
     const look = looks(node.id)
+    if (info.note)
+      return (
+        <div key={node.id} className={`term-frame${drag?.what === 'pane' && drag.id === node.id ? ' dragged' : ''}`} data-pane={node.id}>
+          <div className="term-bar" onPointerDown={startDrag('pane', node.id)} title="Glisser pour déplacer">
+            <StickyNote size={13} aria-hidden />
+            <span className="grow ellipsis">{look.label}</span>
+            {tab.root.kind === 'split' && (
+              <button type="button" className="ghost icon" title="Dans un onglet à part" onClick={() => detach(node.id)}>
+                <PanelTopOpen size={14} />
+              </button>
+            )}
+            <button type="button" className="ghost icon" title="Fermer" onClick={() => void closing([node.id], () => closePane(node.id))}>
+              <X size={14} />
+            </button>
+          </div>
+          <NotePane
+            info={info}
+            name={tabTitle(tab, looks)}
+            focused={tab.focused === node.id && tab.id === active && !hidden}
+            onFocus={() => focus(node.id)}
+          />
+          {target && <div className={`term-drop ${target}`} />}
+        </div>
+      )
     return (
       <div key={node.id} className={`term-frame${drag?.what === 'pane' && drag.id === node.id ? ' dragged' : ''}`} data-pane={node.id}>
         <div className="term-bar" onPointerDown={startDrag('pane', node.id)} title="Glisser pour déplacer">
@@ -197,6 +277,9 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
           </button>
           <button type="button" className="ghost icon" title="Partager en bas" onClick={() => split(node.id, 'bottom')}>
             <Rows2 size={14} />
+          </button>
+          <button type="button" className="ghost icon" title="Une note à droite" onClick={() => splitNote(node.id, 'right')}>
+            <StickyNote size={14} />
           </button>
           {tab.root.kind === 'split' && (
             <button type="button" className="ghost icon" title="Dans un onglet à part" onClick={() => detach(node.id)}>
@@ -252,25 +335,50 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
                   activate(tab.id)
                 }
               }}
-              onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
-              title="Clic milieu : fermer"
+              onAuxClick={(event) => event.button === 1 && closeTabAsked(tab)}
+              onDoubleClick={() => void rename(tab)}
+              onContextMenu={(event) =>
+                menu.open(event, [
+                  { label: 'Renommer…', onClick: () => void rename(tab) },
+                  tab.title ? { label: 'Nom automatique', onClick: () => renameTab(tab.id, '') } : null,
+                  'separator',
+                  { label: 'Fermer l’onglet', onClick: () => closeTabAsked(tab) },
+                ])
+              }
+              title="Double clic : renommer · clic milieu : fermer"
             >
-              <HostIcon host={tabHost(tab)} size={13} color={looks(panes(tab.root)[0]).color} />
+              {onlyNotes(tab) ? (
+                <StickyNote size={13} aria-hidden />
+              ) : (
+                <HostIcon host={tabHost(tab)} size={13} color={tabColor(tab)} />
+              )}
               <span className="ellipsis">{tabTitle(tab, looks)}</span>
               {tabState(tab) && <span className={`term-state ${tabState(tab)}`} title={STATE_TEXT[tabState(tab)!]} />}
-              <button type="button" className="ghost icon" title="Fermer l’onglet" onClick={() => closeTab(tab.id)}>
+              <button type="button" className="ghost icon" title="Fermer l’onglet" onClick={() => closeTabAsked(tab)}>
                 <X size={12} />
               </button>
             </div>
           )
         })}
         <div className="term-add">
-          <button ref={addButton} type="button" className="ghost" onClick={() => setAdding((open) => !open)} title="Nouveau terminal">
+          <button ref={addButton} type="button" className="ghost" onClick={() => setAdding((open) => !open)} title="Nouveau terminal ou note">
             +
           </button>
           {/* Out of the tab bar, which would cut it off (it hides its overflow). */}
           {adding && (
             <Popover anchor={addButton} label="Nouveau terminal" columns={1} className="term-add-menu" onClose={closeAdding}>
+              <button
+                type="button"
+                data-choice
+                className="context-item"
+                onClick={() => {
+                  setAdding(false)
+                  openNote()
+                }}
+              >
+                <StickyNote size={13} aria-hidden />
+                Note
+              </button>
               {(hosts.data ?? []).map((host) => (
                 <button
                   key={host.id}

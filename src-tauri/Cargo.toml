@@ -41,6 +41,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 # La taille et la place de la fenêtre, remises à l'ouverture.
 tauri-plugin-window-state = "2"
+tauri-plugin-dialog = "2"
 
 [dev-dependencies]
 tempfile = "3"

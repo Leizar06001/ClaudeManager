@@ -481,6 +481,11 @@ export const api = {
   sessionStop: (a: HAS) => invoke<{ wasRunning: boolean }>('session_stop', a),
   sessionRename: (a: HAS & { name: string }) => invoke<{ name: string; live: boolean }>('session_rename', a),
   sessionArchive: (a: HAS) => invoke<{ archivedTo: string }>('session_archive', a),
+  /** The notes of the terminals page, one file each in the app's folder. */
+  noteRead: (id: string) => invoke<string>('note_read', { id }),
+  noteWrite: (id: string, text: string) => invoke<void>('note_write', { id, text }),
+  noteDelete: (id: string) => invoke<void>('note_delete', { id }),
+  noteExport: (path: string, text: string) => invoke<void>('note_export', { path, text }),
   /** What moving a session to another account of the machine would do, and what it needs decided. */
   sessionTransferPlan: (a: HAS & { to: string }) => invoke<TransferPlan>('session_transfer_plan', a),
   sessionTransfer: (a: HAS & { request: TransferRequest }) => invoke<unknown>('session_transfer', a),

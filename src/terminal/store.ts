@@ -1,4 +1,5 @@
 import { listen } from '@tauri-apps/api/event'
+import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { useSyncExternalStore } from 'react'
 
 import { api, type TermFrame } from '../api'
@@ -26,12 +27,16 @@ export interface PaneInfo {
   restored?: boolean
   /** Its WSL distribution is stopped: a button starts it. */
   wslStopped?: boolean
+  /** A note instead of a terminal (no machine): its file's id. */
+  note?: string
 }
 
 export interface Tab {
   id: string
   root: LayoutNode
   focused: string
+  /** The name the user gave it (else its panes'). */
+  title?: string
 }
 
 interface State {
@@ -46,7 +51,10 @@ const SAVE_KEY = 'terminalTabs'
 
 function save(next: State) {
   const panes = Object.fromEntries(
-    Object.entries(next.panes).map(([id, { hostId, label, attach, account, sessionId }]) => [id, { hostId, label, attach, account, sessionId }]),
+    Object.entries(next.panes).map(([id, { hostId, label, attach, account, sessionId, note }]) => [
+      id,
+      { hostId, label, attach, account, sessionId, ...(note ? { note } : {}) },
+    ]),
   )
   try {
     globalThis.localStorage?.setItem(SAVE_KEY, JSON.stringify({ tabs: next.tabs, active: next.active, panes } satisfies SavedTabs))
@@ -55,7 +63,20 @@ function save(next: State) {
   }
 }
 
-let state: State = restoredState(globalThis.localStorage?.getItem(SAVE_KEY) ?? null)
+let state: State = startState()
+
+/** The tabs of last time; only the notes when the user starts without terminals. */
+function startState(): State {
+  const saved: State = restoredState(globalThis.localStorage?.getItem(SAVE_KEY) ?? null)
+  if (globalThis.localStorage?.getItem('restoreTabs') !== '0') return saved
+  const tabs = saved.tabs.flatMap((tab) => {
+    let root: LayoutNode | null = tab.root
+    for (const id of panes(tab.root)) if (!saved.panes[id]?.note && root) root = remove(root, id)
+    return root ? [{ ...tab, root, focused: panes(root).includes(tab.focused) ? tab.focused : panes(root)[0] }] : []
+  })
+  const kept = Object.fromEntries(Object.entries(saved.panes).filter(([, info]) => info.note))
+  return { tabs, active: tabs.some((tab) => tab.id === saved.active) ? saved.active : (tabs[0]?.id ?? null), panes: kept }
+}
 const listeners = new Set<() => void>()
 let counter = 0
 const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(counter++).toString(36)}`
@@ -76,7 +97,7 @@ export function useTerminals(): State {
 }
 
 export function terminalCount(): number {
-  return Object.keys(state.panes).length
+  return Object.values(state.panes).filter((info) => !info.note).length
 }
 
 // ---- The terminals' font size, the same for all, kept between runs. ----
@@ -120,6 +141,10 @@ export function listenOnce() {
   void listen<TermFrame>('terminal-frame', ({ payload }) => {
     frames.set(payload.id, payload)
     for (const listener of frameListeners.get(payload.id) ?? []) listener()
+  })
+  // A program copies (OSC 52: Claude's « c pour copier », tmux, vim): into the clipboard.
+  void listen<{ id: number; text?: string }>('terminal-copy', ({ payload }) => {
+    if (payload.text) void writeText(payload.text).catch(() => navigator.clipboard?.writeText(payload.text!))
   })
   void listen<{ id: number; title?: string }>('terminal-title', ({ payload }) => {
     updateByTerm(payload.id, { title: payload.title ?? '' })
@@ -223,6 +248,36 @@ export function openTab(hostId: string, label: string, attach: string | null = n
   return tab.id
 }
 
+function newNote(): PaneInfo {
+  const id = newId('p')
+  return { id, hostId: '', label: 'Note', attach: null, account: null, sessionId: null, termId: null, title: '', exited: undefined, error: null, note: newId('n') }
+}
+
+/** A note in a new tab. */
+export function openNote(): void {
+  const info = newNote()
+  const tab: Tab = { id: newId('t'), root: pane(info.id), focused: info.id, title: 'Note' }
+  set({ tabs: [...state.tabs, tab], active: tab.id, panes: { ...state.panes, [info.id]: info } })
+  show?.()
+}
+
+/** A note next to `target`, in its tab. */
+export function splitNote(target: string, edge: Exclude<Edge, 'center'>): void {
+  const tab = state.tabs.find((each) => panes(each.root).includes(target))
+  if (!tab) return
+  const info = newNote()
+  set({
+    ...state,
+    tabs: state.tabs.map((each) => (each === tab ? { ...each, root: insert(each.root, target, info.id, edge), focused: info.id } : each)),
+    panes: { ...state.panes, [info.id]: info },
+  })
+}
+
+/** The tab's name; empty: its panes' again. */
+export function renameTab(tabId: string, title: string): void {
+  set({ ...state, tabs: state.tabs.map((tab) => (tab.id === tabId ? { ...tab, title: title.trim() || undefined } : tab)) })
+}
+
 /** A terminal next to `target`, in its tab (the same machine when not said). */
 export function split(target: string, edge: Exclude<Edge, 'center'>, hostId?: string, label?: string): void {
   const base = state.panes[target]
@@ -239,6 +294,7 @@ export function split(target: string, edge: Exclude<Edge, 'center'>, hostId?: st
 export function closePane(id: string): void {
   const info = state.panes[id]
   if (info?.termId != null) void api.terminalClose(info.termId)
+  if (info?.note) void api.noteDelete(info.note).catch(() => {})
   const rest = { ...state.panes }
   delete rest[id]
   const tabs = state.tabs.flatMap((tab) => {
@@ -300,6 +356,21 @@ export function movePane(moved: string, target: string, edge: Edge): void {
 export function moveToTab(moved: string, tabId: string): void {
   const to = state.tabs.find((tab) => tab.id === tabId)
   if (to && !panes(to.root).includes(moved)) movePane(moved, to.focused, 'right')
+}
+
+/**
+ * A whole tab into another, its layout kept: beside one of its panes, or
+ * (dropped on its title) at the right of its focused pane.
+ */
+export function mergeTab(moved: string, into: { tabId: string } | { paneId: string; edge: Edge }): void {
+  const from = state.tabs.find((tab) => tab.id === moved)
+  const to = 'tabId' in into ? state.tabs.find((tab) => tab.id === into.tabId) : state.tabs.find((tab) => panes(tab.root).includes(into.paneId))
+  if (!from || !to || from === to) return
+  const target = 'tabId' in into ? to.focused : into.paneId
+  const edge = 'tabId' in into || into.edge === 'center' ? 'right' : into.edge
+  const root = insert(to.root, target, from.root, edge)
+  const tabs = state.tabs.flatMap((tab) => (tab === from ? [] : tab === to ? [{ ...tab, root, focused: from.focused }] : [tab]))
+  set({ ...state, tabs, active: to.id })
 }
 
 /** A pane in a tab of its own. */

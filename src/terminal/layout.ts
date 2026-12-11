@@ -31,12 +31,14 @@ export function panes(node: LayoutNode): string[] {
 }
 
 /** `added` next to `target`, on `edge`. */
-export function insert(node: LayoutNode, target: string, added: string, edge: Exclude<Edge, 'center'>): LayoutNode {
+export function insert(node: LayoutNode, target: string, added: string | LayoutNode, edge: Exclude<Edge, 'center'>): LayoutNode {
   if (node.kind === 'pane') {
     if (node.id !== target) return node
     const dir = edge === 'left' || edge === 'right' ? 'row' : 'column'
     const first = edge === 'left' || edge === 'top'
-    return { kind: 'split', id: newId(), dir, ratio: 0.5, a: first ? pane(added) : node, b: first ? node : pane(added) }
+    // A pane, or a whole tab's layout (a tab dropped into another).
+    const put = typeof added === 'string' ? pane(added) : added
+    return { kind: 'split', id: newId(), dir, ratio: 0.5, a: first ? put : node, b: first ? node : put }
   }
   return { ...node, a: insert(node.a, target, added, edge), b: insert(node.b, target, added, edge) }
 }
