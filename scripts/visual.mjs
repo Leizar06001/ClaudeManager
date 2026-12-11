@@ -530,6 +530,13 @@ try {
   await page.locator('.term-pane').getByText('alex@vps-ovh:~$').first().waitFor()
   if ((await page.locator('.term-frame').count()) !== 2) failures.push('the split terminals did not come back after a restart')
   await shot('18-restored')
+  // Back in the app with a click beside the terminal (the tab bar's empty space): the keyboard is the terminal's.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const tabBar = await page.locator('.term-tabs').boundingBox()
+  await page.mouse.click(tabBar.x + tabBar.width - 20, tabBar.y + tabBar.height / 2)
+  await page.waitForTimeout(100)
+  if (!(await page.evaluate(() => Boolean(document.activeElement?.closest('.term-pane')))))
+    failures.push('a click beside the terminal on coming back left the keyboard elsewhere')
 
   // A note: its own tab, typed in, kept across a restart; then dropped into the terminals' tab.
   await page.getByTitle('Nouveau terminal ou note').click()

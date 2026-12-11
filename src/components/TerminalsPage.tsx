@@ -120,23 +120,41 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     return (['question', 'done', 'working'] as const).find((state) => shown.includes(state)) ?? null
   }
   // Back in the app, wherever the click: the keyboard goes to the pane in view (unless a text field took it).
+  // The click that brings the app back comes after the window's focus and moves the focus where it lands
+  // (the page itself): so again once that click is over.
+  const focusedPane = useRef<string | null>(null)
+  focusedPane.current = tabs.find((each) => each.id === active)?.focused ?? null
   useEffect(() => {
     if (hidden) return
     let frame = 0
+    let clickAfter = 0
     const refocus = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        if (document.activeElement?.closest('input, textarea, select, [contenteditable], [role="dialog"], .palette')) return
-        const tab = tabs.find((each) => each.id === active)
-        if (tab) document.querySelector<HTMLElement>(`[data-pane="${tab.focused}"] [data-focus]`)?.focus({ preventScroll: true })
-      })
+      const now = document.activeElement
+      // A text field, a dialog, the palette, or a pane (another one, clicked): left as is.
+      if (now?.closest('input, textarea, select, [contenteditable], [role="dialog"], .palette, .term-frame')) return
+      if (focusedPane.current) document.querySelector<HTMLElement>(`[data-pane="${focusedPane.current}"] [data-focus]`)?.focus({ preventScroll: true })
     }
-    window.addEventListener('focus', refocus)
+    const onWindowFocus = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(refocus)
+      clickAfter = performance.now() + 1500
+    }
+    // After the click that brings the app back, or any click that leaves the focus nowhere (empty space).
+    const onMouseUp = () => {
+      const back = performance.now() <= clickAfter
+      clickAfter = 0
+      setTimeout(() => {
+        if (back || document.activeElement === document.body) refocus()
+      }, 0)
+    }
+    window.addEventListener('focus', onWindowFocus)
+    window.addEventListener('mouseup', onMouseUp, true)
     return () => {
       cancelAnimationFrame(frame)
-      window.removeEventListener('focus', refocus)
+      window.removeEventListener('focus', onWindowFocus)
+      window.removeEventListener('mouseup', onMouseUp, true)
     }
-  }, [hidden, active, tabs])
+  }, [hidden])
 
   // The tab in view, in a window that has the focus: what Claude finished there is seen.
   useEffect(() => {
