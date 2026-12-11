@@ -1,0 +1,38 @@
+/* Redirections de ports, sur la page d'une machine. */
+
+.forwards td {
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+.forward-route code {
+  white-space: nowrap;
+}
+.forward-arrow {
+  color: var(--muted);
+  margin: 0 0.3rem;
+}
+.forward-note {
+  margin-top: 0.15rem;
+}
+.forward-note.warn {
+  color: var(--warn);
+}
+.forward-auto {
+  margin: 0;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.forward-form {
+  margin-top: 0.5rem;
+}
+.forward-form .check {
+  margin: 0;
+}
+.forward-port {
+  width: 6.5rem;
+}
+.forward-host {
+  width: 9rem;
+}

@@ -347,7 +347,7 @@ function TerminalsNav({
   onSelect: (selection: Selection) => void
 }) {
   const { panes } = useTerminals()
-  const count = Object.values(panes).filter((info) => !info.note).length
+  const count = Object.values(panes).filter((info) => !info.note && !info.files).length
   return (
     <button
       type="button"

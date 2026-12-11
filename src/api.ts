@@ -29,6 +29,26 @@ export interface RemoteHost {
   wslDistro: string | null
   /** Its icon, a name from src/hostIcons.ts (null: none yet). */
   icon: string | null
+  /** Ports of this computer that lead, through ssh, to ports on the host. */
+  portForwards?: PortForward[]
+}
+
+/** A port on this computer (127.0.0.1) that leads, through ssh, to a port as the host sees it. */
+export interface PortForward {
+  id: string
+  localPort: number
+  /** As the host sees it: `localhost` unless told. */
+  remoteHost: string
+  remotePort: number
+  /** Started when the app starts. */
+  autoStart: boolean
+}
+
+/** A forward and how it runs now. */
+export interface PortForwardState extends PortForward {
+  state: 'stopped' | 'starting' | 'running' | 'error'
+  /** Why it stopped (`error`), or what goes wrong while it runs. */
+  message: string | null
 }
 
 export interface SshKey {
@@ -482,6 +502,8 @@ export const api = {
   sessionRename: (a: HAS & { name: string }) => invoke<{ name: string; live: boolean }>('session_rename', a),
   sessionArchive: (a: HAS) => invoke<{ archivedTo: string }>('session_archive', a),
   /** The notes of the terminals page, one file each in the app's folder. */
+  /** Stops the tunnels, port forwards and terminals: the installer ends the app without its exit cleanup. */
+  beforeUpdate: () => invoke<void>('before_update'),
   noteRead: (id: string) => invoke<string>('note_read', { id }),
   noteWrite: (id: string, text: string) => invoke<void>('note_write', { id, text }),
   noteDelete: (id: string) => invoke<void>('note_delete', { id }),
@@ -565,6 +587,19 @@ export const api = {
   openInClaude: (bridgeSessionId: string, inApp: boolean) =>
     invoke<void>('open_in_claude', { bridgeSessionId, inApp }),
   openClaudeUrl: (url: string) => invoke<void>('open_claude_url', { url }),
+  /** The host's port forwards, and how each runs now. */
+  portForwardsList: (hostId: string) => invoke<PortForwardState[]>('port_forwards_list', { hostId }),
+  /** Saved, not started. `localPort` null: the same as the host's, or the next free one; `remoteHost` null: localhost. */
+  portForwardAdd: (a: { hostId: string; remotePort: number; remoteHost: string | null; localPort: number | null; autoStart: boolean }) =>
+    invoke<PortForward>('port_forward_add', a),
+  portForwardRemove: (hostId: string, forwardId: string) => invoke<void>('port_forward_remove', { hostId, forwardId }),
+  portForwardSetAutoStart: (hostId: string, forwardId: string, autoStart: boolean) =>
+    invoke<PortForward>('port_forward_set_auto_start', { hostId, forwardId, autoStart }),
+  /** Waits until the port answers here; why it failed also shows in the forward's state. */
+  portForwardStart: (hostId: string, forwardId: string) => invoke<void>('port_forward_start', { hostId, forwardId }),
+  portForwardStop: (hostId: string, forwardId: string) => invoke<void>('port_forward_stop', { hostId, forwardId }),
+  /** http(s)://localhost:<port> in the browser. */
+  openLocalPort: (port: number, https = false) => invoke<void>('open_local_port', { port, https }),
 }
 
 /** Who SSH logs in as when no user is set: the owner of the home folder, as the Rust side does. */

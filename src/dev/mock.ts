@@ -321,6 +321,13 @@ const claudeSettings: Record<string, { model: string | null; efforts: Record<str
 
 let stateLooks = 0
 
+/** The demo's port forwards, by machine: Atelier's site runs. */
+const portForwards: Record<string, { id: string; localPort: number; remoteHost: string; remotePort: number; autoStart: boolean; state: string; message: string | null }[]> = {
+  h1: [{ id: 'pf1', localPort: 8080, remoteHost: 'localhost', remotePort: 8080, autoStart: true, state: 'running', message: null }],
+}
+let nextForward = 2
+const portForward = (args: Record<string, unknown>) => portForwards[args.hostId as string]?.find((forward) => forward.id === args.forwardId)
+
 let settings = { theme: 'system', refreshSeconds: 5, autoUpdate: true, defaultSshKey: null, sshAcceptNewHostKeys: true, sessionClick: 'window', terminalOpen: 'app', terminalReuse: true, notify: true, favorites: [{ id: 'f1', name: 'Parser', hostId: 'h1', account: 'default', cwd: '/home/alex/projets/parser', trustFolder: true }], defaultModel: null, defaultEffort: null }
 
 function reply(cmd: string, args: Record<string, unknown>): unknown {
@@ -508,6 +515,8 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return { running: [], destinationNewer: false, memory: [] }
     case 'session_transfer':
       return { moved: true }
+    case 'before_update':
+      return null
     case 'note_read':
       return localStorage.getItem(`demo-note-${(args as { id: string }).id}`) ?? ''
     case 'note_write':
@@ -684,6 +693,41 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         work: { error: 'signedOut' },
       }
     }
+    case 'port_forwards_list':
+      return structuredClone(portForwards[args.hostId as string] ?? [])
+    case 'port_forward_add': {
+      const kept = Object.values(portForwards).flat().map((forward) => forward.localPort)
+      let localPort = (args.localPort as number | null) ?? (args.remotePort as number)
+      while (args.localPort == null && kept.includes(localPort)) localPort++
+      const forward = { id: `pf${nextForward++}`, localPort, remoteHost: (args.remoteHost as string | null) ?? 'localhost', remotePort: args.remotePort as number, autoStart: Boolean(args.autoStart) }
+      ;(portForwards[args.hostId as string] ??= []).push({ ...forward, state: 'stopped', message: null })
+      return forward
+    }
+    case 'port_forward_start': {
+      const forward = portForward(args)
+      if (forward) forward.state = 'starting'
+      return new Promise((resolve) =>
+        setTimeout(() => {
+          if (forward) Object.assign(forward, { state: 'running', message: null })
+          resolve(null)
+        }, 600),
+      )
+    }
+    case 'port_forward_stop': {
+      const forward = portForward(args)
+      if (forward) Object.assign(forward, { state: 'stopped', message: null })
+      return null
+    }
+    case 'port_forward_remove':
+      portForwards[args.hostId as string] = (portForwards[args.hostId as string] ?? []).filter((forward) => forward.id !== args.forwardId)
+      return null
+    case 'port_forward_set_auto_start': {
+      const forward = portForward(args)!
+      forward.autoStart = Boolean(args.autoStart)
+      return structuredClone(forward)
+    }
+    case 'open_local_port':
+      return null
     case 'host_health':
       if (!answers(args.hostId)) throw { kind: 'Remote', code: 'ssh', message: 'ssh: connect to host vps-ovh port 22: Connection timed out' }
       return { diskTotal: 512e9, diskFree: 61e9, memTotal: 32e9, memAvailable: 9e9, load1: 2.4, load5: 1.9, cpus: 8, uptimeSeconds: 864000 }

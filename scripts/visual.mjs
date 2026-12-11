@@ -556,6 +556,20 @@ try {
   await page.keyboard.press('Enter')
   if (!(await page.locator('.term-tab').first().textContent()).includes('Build')) failures.push('renaming a tab did not change its name')
 
+  // A port forward to vps-ovh: added (and started), stopped, started again, removed.
+  await page.locator('.nav-item', { hasText: 'vps-ovh' }).click()
+  const forwards = page.locator('#host-forwards')
+  await forwards.getByRole('button', { name: '+ Ajouter' }).click()
+  await forwards.getByLabel('Port de la machine').fill('3000')
+  await forwards.getByRole('button', { name: 'Ajouter', exact: true }).click()
+  const forward = forwards.locator('tr[data-forward="3000"]')
+  await forward.getByText('active').waitFor()
+  await shot('23-port-forward')
+  await forward.getByRole('button', { name: 'Arrêter' }).click()
+  await forward.getByText('arrêtée').waitFor()
+  await forward.getByRole('button', { name: 'Retirer' }).click()
+  await forwards.getByText('Aucune.').waitFor()
+
   // The sidebar reduced to its icons: still goes everywhere.
   await page.getByRole('button', { name: 'Réduire la barre' }).click()
   if (await page.locator('.sidebar .label:visible').count()) failures.push('the reduced sidebar still shows text')

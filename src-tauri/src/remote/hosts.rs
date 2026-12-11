@@ -63,6 +63,10 @@ pub struct RemoteHost {
     /// picked when the host is added (`None` for hosts paired before).
     #[serde(default)]
     pub icon: Option<String>,
+    /// Ports of this computer that lead, through ssh, to ports on the host
+    /// (see [`crate::port_forward`]).
+    #[serde(default)]
+    pub port_forwards: Vec<crate::port_forward::PortForward>,
 }
 
 /// How ssh gets into a host.
@@ -213,6 +217,7 @@ mod tests {
             tunnel_port: None,
             wsl_distro: None,
             icon: None,
+            port_forwards: Vec::new(),
         }
     }
 

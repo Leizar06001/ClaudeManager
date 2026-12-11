@@ -1011,3 +1011,92 @@ pub fn note_export(path: String, text: String) -> AppResult<()> {
     std::fs::write(path, text)?;
     Ok(())
 }
+
+// ---- Redirections de ports ----
+
+/// The host's port forwards, and how each runs now.
+#[tauri::command]
+pub fn port_forwards_list(host_id: String) -> AppResult<Vec<crate::port_forward::ForwardState>> {
+    Ok(crate::port_forward::states(&list()?.find(&host_id)?))
+}
+
+/// Save a forward from a port here (`None`: the same as the host's, or the
+/// next free one) to `remote_host:remote_port` as the host sees it
+/// (`None`: localhost). Not started.
+#[tauri::command]
+pub fn port_forward_add(
+    host_id: String,
+    remote_port: u32,
+    remote_host: Option<String>,
+    local_port: Option<u32>,
+    auto_start: bool,
+) -> AppResult<crate::port_forward::PortForward> {
+    crate::port_forward::add(&list()?, &host_id, remote_port, remote_host.as_deref(), local_port, auto_start)
+}
+
+/// Stops the forward and forgets it.
+#[tauri::command]
+pub fn port_forward_remove(host_id: String, forward_id: String) -> AppResult<()> {
+    crate::port_forward::remove(&list()?, &host_id, &forward_id)
+}
+
+/// Start the forward with the app, or not.
+#[tauri::command]
+pub fn port_forward_set_auto_start(
+    host_id: String,
+    forward_id: String,
+    auto_start: bool,
+) -> AppResult<crate::port_forward::PortForward> {
+    crate::port_forward::set_auto_start(&list()?, &host_id, &forward_id, auto_start)
+}
+
+/// Starts the forward (ssh, as the app's terminals log in) and waits until
+/// its port answers here. Why it failed shows in its state too.
+#[tauri::command]
+pub async fn port_forward_start(host_id: String, forward_id: String) -> AppResult<()> {
+    let list = list()?;
+    let host = list.find(&host_id)?;
+    let user = ssh_user(&list, &host).await;
+    tauri::async_runtime::spawn_blocking(move || crate::port_forward::start(&host, user.as_deref(), &forward_id))
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
+}
+
+#[tauri::command]
+pub fn port_forward_stop(host_id: String, forward_id: String) {
+    crate::port_forward::stop(&host_id, &forward_id)
+}
+
+/// Opens `http://localhost:<port>` (`https` for a secure site) in the
+/// browser: a forward's end on this computer, or a WSL machine's port.
+#[tauri::command]
+pub fn open_local_port(app: AppHandle, port: u32, https: Option<bool>) -> AppResult<()> {
+    let port = crate::port_forward::port(port)?;
+    let scheme = if https == Some(true) { "https" } else { "http" };
+    open(&app, &format!("{scheme}://localhost:{port}"))
+}
+
+/// Starts the forwards ticked "au démarrage", each on its own: the app
+/// starts.
+pub fn port_forwards_at_launch() {
+    let Ok(saved) = list() else { return };
+    for (host, forward_id) in crate::port_forward::at_launch(&saved) {
+        tauri::async_runtime::spawn(async move {
+            let Ok(hosts) = list() else { return };
+            let user = ssh_user(&hosts, &host).await;
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                crate::port_forward::start(&host, user.as_deref(), &forward_id)
+            })
+            .await;
+        });
+    }
+}
+
+/// Before an update installs (on Windows the installer ends the app without
+/// its exit cleanup): the ssh the app runs stop now.
+#[tauri::command]
+pub fn before_update() {
+    crate::tunnel::close_all();
+    crate::port_forward::stop_all();
+    crate::terminal::close_all();
+}

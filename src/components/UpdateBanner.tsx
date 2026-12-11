@@ -3,7 +3,7 @@ import { relaunch } from '@tauri-apps/plugin-process'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 import { useEffect, useState } from 'react'
 
-import { errorMessage } from '../api'
+import { api, errorMessage } from '../api'
 import { useSettings } from '../settings'
 
 /** How often to look for a new release while the app is open. */
@@ -42,13 +42,16 @@ export function UpdateBanner() {
     let received = 0
     setState({ kind: 'installing', percent: null })
     try {
-      await update.downloadAndInstall((event) => {
+      await update.download((event) => {
         if (event.event === 'Started') total = event.data.contentLength ?? 0
         if (event.event === 'Progress') {
           received += event.data.chunkLength
           setState({ kind: 'installing', percent: total ? Math.round((received / total) * 100) : null })
         }
       })
+      // On Windows the installer ends the app without its exit cleanup: the ssh it runs stop first.
+      await api.beforeUpdate()
+      await update.install()
       await relaunch()
     } catch (caught) {
       setState({ kind: 'error', message: errorMessage(caught) })

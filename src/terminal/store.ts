@@ -29,6 +29,8 @@ export interface PaneInfo {
   wslStopped?: boolean
   /** A note instead of a terminal (no machine): its file's id. */
   note?: string
+  /** The machine's files instead of a terminal: the folder shown (null: the home folder). */
+  files?: { path: string | null }
 }
 
 export interface Tab {
@@ -51,9 +53,9 @@ const SAVE_KEY = 'terminalTabs'
 
 function save(next: State) {
   const panes = Object.fromEntries(
-    Object.entries(next.panes).map(([id, { hostId, label, attach, account, sessionId, note }]) => [
+    Object.entries(next.panes).map(([id, { hostId, label, attach, account, sessionId, note, files }]) => [
       id,
-      { hostId, label, attach, account, sessionId, ...(note ? { note } : {}) },
+      { hostId, label, attach, account, sessionId, ...(note ? { note } : {}), ...(files ? { files } : {}) },
     ]),
   )
   try {
@@ -97,7 +99,7 @@ export function useTerminals(): State {
 }
 
 export function terminalCount(): number {
-  return Object.values(state.panes).filter((info) => !info.note).length
+  return Object.values(state.panes).filter((info) => !info.note && !info.files).length
 }
 
 // ---- The terminals' font size, the same for all, kept between runs. ----
@@ -266,6 +268,31 @@ export function splitNote(target: string, edge: Exclude<Edge, 'center'>): void {
   const tab = state.tabs.find((each) => panes(each.root).includes(target))
   if (!tab) return
   const info = newNote()
+  set({
+    ...state,
+    tabs: state.tabs.map((each) => (each === tab ? { ...each, root: insert(each.root, target, info.id, edge), focused: info.id } : each)),
+    panes: { ...state.panes, [info.id]: info },
+  })
+}
+
+function newFiles(hostId: string, label: string, path: string | null): PaneInfo {
+  return { ...newPane(hostId, label, null), files: { path } }
+}
+
+/** A machine's files in a new tab (from a folder, else its home). */
+export function openFiles(hostId: string, label: string, path: string | null = null): void {
+  const info = newFiles(hostId, label, path)
+  const tab: Tab = { id: newId('t'), root: pane(info.id), focused: info.id }
+  set({ tabs: [...state.tabs, tab], active: tab.id, panes: { ...state.panes, [info.id]: info } })
+  show?.()
+}
+
+/** The files of `target`'s machine next to it: from its session's folder when it shows one. */
+export function splitFiles(target: string, edge: Exclude<Edge, 'center'>, path: string | null = null): void {
+  const base = state.panes[target]
+  const tab = state.tabs.find((each) => panes(each.root).includes(target))
+  if (!base || !tab || !base.hostId) return
+  const info = newFiles(base.hostId, base.label.split(' · ')[0], path)
   set({
     ...state,
     tabs: state.tabs.map((each) => (each === tab ? { ...each, root: insert(each.root, target, info.id, edge), focused: info.id } : each)),

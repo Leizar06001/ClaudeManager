@@ -16,6 +16,7 @@ import { ask, askText } from '../dialogs'
 import { openInApp } from '../terminal/store'
 import { WslStopped } from './WslStart'
 import { IconChooser } from './HostIcon'
+import { PortForwards } from './PortForwards'
 
 export function HostView({
   host,
@@ -179,6 +180,8 @@ export function HostView({
       <HealthCard host={host} />
 
       <SshCard host={host} home={data?.home} />
+
+      <PortForwards host={host} />
 
       <SecurityCard host={host} />
 

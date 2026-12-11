@@ -342,6 +342,8 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
                   { label: 'Renommer…', onClick: () => void rename(tab) },
                   tab.title ? { label: 'Nom automatique', onClick: () => renameTab(tab.id, '') } : null,
                   'separator',
+                  { label: 'Ajouter une note', onClick: () => splitNote(tab.focused, 'right') },
+                  'separator',
                   { label: 'Fermer l’onglet', onClick: () => closeTabAsked(tab) },
                 ])
               }

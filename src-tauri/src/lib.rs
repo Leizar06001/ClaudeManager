@@ -4,6 +4,7 @@ mod claude_config;
 mod error;
 mod notes;
 mod paths;
+mod port_forward;
 mod remote;
 mod settings;
 mod ssh;
@@ -32,6 +33,8 @@ pub fn run() {
                 ssh_agent::lock_expired();
                 std::thread::sleep(std::time::Duration::from_secs(60));
             });
+            // The port forwards ticked "au démarrage".
+            commands::port_forwards_at_launch();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -60,6 +63,7 @@ pub fn run() {
             commands::session_restart,
             commands::session_stop,
             commands::session_rename,
+            commands::before_update,
             commands::note_read,
             commands::note_write,
             commands::note_delete,
@@ -129,6 +133,13 @@ pub fn run() {
             commands::open_tailscale_keys,
             commands::open_in_claude,
             commands::open_claude_url,
+            commands::port_forwards_list,
+            commands::port_forward_add,
+            commands::port_forward_remove,
+            commands::port_forward_set_auto_start,
+            commands::port_forward_start,
+            commands::port_forward_stop,
+            commands::open_local_port,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Claude Manager")
@@ -136,6 +147,7 @@ pub fn run() {
             // The SSH tunnels and the app's terminals close with it.
             if let tauri::RunEvent::Exit = event {
                 tunnel::close_all();
+                port_forward::stop_all();
                 terminal::close_all();
             }
         });

@@ -141,6 +141,7 @@ pub fn pairing_code(user: Option<&str>, host: &str, settings: &Settings) -> AppR
         tunnel_port: None,
         wsl_distro: None,
         icon: None,
+        port_forwards: Vec::new(),
     };
     let output = crate::ssh::run_batch(&target, user, settings, "sh -s", PAIR_SCRIPT)?;
     let said = String::from_utf8_lossy(&output.stdout);

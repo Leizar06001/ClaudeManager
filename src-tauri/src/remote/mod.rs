@@ -155,8 +155,12 @@ pub async fn pair(
             Some(wsl) => Some(wsl.distro.clone()),
             None => existing.as_ref().and_then(|host| host.wsl_distro.clone()),
         },
-        // Pairing again keeps its icon too.
+        // Pairing again keeps its icon too, and its port forwards.
         icon: existing.as_ref().and_then(|host| host.icon.clone()),
+        port_forwards: existing
+            .as_ref()
+            .map(|host| host.port_forwards.clone())
+            .unwrap_or_default(),
     };
     // A tunnel opened for an earlier pairing goes to an old address.
     crate::tunnel::close(&candidate.id);
@@ -208,6 +212,7 @@ pub async fn remove(list: &HostList, secrets: &dyn SecretStore, host_id: &str) -
         let _ = client.delete("/v1/clients/self").await;
     }
     crate::tunnel::close(host_id);
+    crate::port_forward::stop_host(host_id);
     secrets.delete(host_id)?;
     list.remove(host_id)?;
     Ok(())

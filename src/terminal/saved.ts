@@ -10,6 +10,8 @@ export interface SavedPane {
   hostId: string
   /** A note instead of a terminal: its file's id. */
   note?: string
+  /** The machine's files instead of a terminal: the folder shown (null: the home folder). */
+  files?: { path: string | null }
   label: string
   attach: string | null
   account: string | null
