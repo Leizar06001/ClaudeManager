@@ -3,6 +3,14 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.0
+
+**Nouveau**
+- **claude.ai dans l'app** : claude.ai/code dans un onglet de la page Terminaux, un par compte Claude, chacun avec sa propre connexion. On y voit toutes les sessions Remote Control du compte, sur toutes les machines, même celles où le serveur n'est pas installé. Section « claude.ai » de la barre latérale (+ pour un autre compte), bouton « claude.ai » sur la page d'un compte connecté, ou « + » des onglets.
+
+**Corrigé**
+- Deux onglets sur deux sessions de la même machine montrent chacun la leur : chaque terminal a sa propre vue tmux, au lieu d'afficher tous la fenêtre choisie en dernier.
+
 ## v0.4.0
 
 **Nouveau**
