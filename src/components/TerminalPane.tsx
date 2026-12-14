@@ -92,6 +92,8 @@ export function TerminalPane({
   onFocus: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
+  /** When Ctrl+V (Cmd+V) was last pressed here: the only paste the browser's paste event brings. */
+  const pasteKey = useRef(0)
   const frame = useFrame(info.termId)
   const menu = useContextMenu()
   const queryClient = useQueryClient()
@@ -221,6 +223,7 @@ export function TerminalPane({
   }
 
   function onKeyDown(event: React.KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'v') pasteKey.current = Date.now()
     const zoomed = zoomKey(event)
     if (zoomed !== null) {
       event.preventDefault()
@@ -299,6 +302,10 @@ export function TerminalPane({
       onKeyDown={onKeyDown}
       onPaste={(event) => {
         event.preventDefault()
+        // Only after Ctrl+V: on Linux a middle click anywhere in the window also
+        // pastes (the last text selected, anywhere), into the terminal clicked last.
+        if (Date.now() - pasteKey.current > 2000) return
+        pasteKey.current = 0
         const text = event.clipboardData.getData('text/plain')
         if (text) send(pasteBytes(text, frame?.bracketedPaste ?? false))
       }}

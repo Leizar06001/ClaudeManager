@@ -102,6 +102,8 @@ export interface ClaudeWeb {
   name: string
   /** The account's e-mail, when opened from an account's page. */
   email: string | null
+  /** Its color (#rrggbb) in the sidebar and on its tab, when chosen. */
+  color: string | null
 }
 
 /** An account's settings.json: model, and effort per model id. */
@@ -604,9 +606,12 @@ export const api = {
   claudeWebClose: (id: string) => invoke<void>('claude_web_close', { id }),
   claudeWebGo: (id: string, home: boolean) => invoke<void>('claude_web_go', { id, home }),
   claudeWebInBrowser: (id: string) => invoke<void>('claude_web_in_browser', { id }),
+  /** The account's sign-in window: claude.ai refuses to sign in a page smaller than its window, as a tab is. */
+  claudeWebSignIn: (id: string) => invoke<void>('claude_web_sign_in', { id }),
   /** The settings saved, and the new one's id. */
   claudeWebAdd: (name: string, email: string | null) => invoke<[Settings, string]>('claude_web_add', { name, email }),
   claudeWebRename: (id: string, name: string) => invoke<Settings>('claude_web_rename', { id, name }),
+  claudeWebSetColor: (id: string, color: string) => invoke<Settings>('claude_web_set_color', { id, color }),
   claudeWebRemove: (id: string) => invoke<Settings>('claude_web_remove', { id }),
   /** The host's port forwards, and how each runs now. */
   portForwardsList: (hostId: string) => invoke<PortForwardState[]>('port_forwards_list', { hostId }),

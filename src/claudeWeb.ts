@@ -17,13 +17,14 @@ export function useClaudeWeb() {
     windows,
     /** Its tab, in the terminals page. */
     open: (w: ClaudeWeb) => openWeb(w.id, w.name),
-    /** A new one, opened in a tab. */
-    add: async (name: string, email: string | null = null) => {
+    /** A new one, opened in a tab; `color`: its account's, when it has one. */
+    add: async (name: string, email: string | null = null, color: string | null = null) => {
       const [next, id] = await api.claudeWebAdd(name, email)
-      saved(next)
+      saved(color ? await api.claudeWebSetColor(id, color) : next)
       openWeb(id, name)
     },
     rename: async (id: string, name: string) => saved(await api.claudeWebRename(id, name)),
+    setColor: async (id: string, color: string) => saved(await api.claudeWebSetColor(id, color)),
     remove: async (id: string) => {
       closeWeb(id)
       saved(await api.claudeWebRemove(id))

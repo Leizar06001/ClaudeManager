@@ -367,7 +367,7 @@ function TerminalsNav({
 
 /** claude.ai/code in tabs, one per Claude account, each with its own sign-in. */
 function ClaudeWebNav({ collapsed }: { collapsed: boolean }) {
-  const { windows, open, add, rename, remove } = useClaudeWeb()
+  const { windows, open, add, rename, setColor, remove } = useClaudeWeb()
   const menu = useContextMenu()
 
   async function run(work: () => Promise<unknown>) {
@@ -426,7 +426,11 @@ function ClaudeWebNav({ collapsed }: { collapsed: boolean }) {
             ])
           }
         >
-          <AppWindow size={13} aria-hidden className="nav-icon" />
+          {collapsed ? (
+            <AppWindow size={13} aria-hidden className="nav-icon" style={w.color ? { color: w.color } : undefined} />
+          ) : (
+            <ColorChooser color={w.color ?? '#94a3b8'} onChange={(value) => void run(() => setColor(w.id, value))} />
+          )}
           <span className="grow ellipsis label">{w.name}</span>
         </button>
       ))}

@@ -52,6 +52,9 @@ pub struct ClaudeWeb {
     /// account's page finds its window by it.
     #[serde(default)]
     pub email: Option<String>,
+    /// Its color in the sidebar and on its tab (#rrggbb), when chosen.
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 /// A folder on a host, to start a session in for an account.

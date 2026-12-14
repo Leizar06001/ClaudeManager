@@ -5,6 +5,7 @@ mod claude_config;
 mod error;
 mod files;
 mod notes;
+mod page_scripts;
 mod paths;
 mod port_forward;
 mod remote;
@@ -20,13 +21,15 @@ mod wsl;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+        // No script of theirs in the pages: claude.ai's tabs keep their
+        // browser's own functions (see `page_scripts`).
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_notification::init())
+        .plugin(page_scripts::without_page_script(tauri_plugin_notification::init()))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(page_scripts::without_page_script(tauri_plugin_dialog::init()))
         .setup(|app| {
             ssh::events::set_app(app.handle().clone());
             // Keys unlocked for a while are locked again when their time is
@@ -140,6 +143,8 @@ pub fn run() {
             commands::claude_web_close,
             commands::claude_web_go,
             commands::claude_web_in_browser,
+            commands::claude_web_sign_in,
+            commands::claude_web_set_color,
             commands::claude_web_add,
             commands::claude_web_rename,
             commands::claude_web_remove,

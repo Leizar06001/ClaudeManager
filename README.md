@@ -28,8 +28,10 @@ elle reprend la partie « machines distantes ».
 - **Archives** : restaurer, supprimer.
 - **Vue Remote Control** : toutes les sessions connectées, sur toutes les machines, par compte.
 - **claude.ai dans l'app** : claude.ai/code dans un onglet de la page Terminaux, un par compte Claude, chacun
-  avec sa propre connexion. Il montre toutes les sessions Remote Control du compte, même sur des machines sans le
-  serveur. La connexion Google peut y être refusée par Google : se connecter par e-mail.
+  avec sa propre connexion et sa couleur. Il montre toutes les sessions Remote Control du compte, même sur des
+  machines sans le serveur. La connexion, et la vérification de l'appareil quand le compte l'exige, se font dans
+  une fenêtre à part qui se ferme ensuite toute seule. La connexion Google peut y être refusée par Google : se
+  connecter par e-mail.
 - **Usage** : limites du forfait de chaque compte (session de 5 h, semaine ; % utilisé et
   réinitialisation, comme `/usage`), et tokens consommés par jour, compte et session.
 - **Favoris** : un dossier où démarrer une session en un clic.

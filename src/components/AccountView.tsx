@@ -55,7 +55,7 @@ export function AccountView({
     const email = account?.account?.email ?? null
     const known = claudeWeb.forEmail(email)
     if (known) claudeWeb.open(known)
-    else void action.run('claudeWeb', () => claudeWeb.add(email ?? name, email))
+    else void action.run('claudeWeb', () => claudeWeb.add(email ?? name, email, host.profiles[name]?.color ?? null))
   }
 
   async function logout(switching: boolean) {

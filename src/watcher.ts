@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
-import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
+import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef } from 'react'
 
 import {
@@ -41,9 +41,13 @@ let permission: Promise<boolean> | null = null
 /** Sends a system notification; false when the system refuses them. */
 export async function notify(title: string, body: string): Promise<boolean> {
   try {
-    permission ??= isPermissionGranted().then(async (granted) => granted || (await requestPermission()) === 'granted')
+    // The plugin's commands, not its JS API: that one goes through a `window.Notification` the plugin would put
+    // in every page, claude.ai's tabs included (see page_scripts.rs).
+    permission ??= invoke<boolean | null>('plugin:notification|is_permission_granted').then(
+      async (granted) => granted === true || (await invoke<string>('plugin:notification|request_permission')) === 'granted',
+    )
     if (!(await permission)) return false
-    sendNotification({ title, body })
+    await invoke('plugin:notification|notify', { options: { title, body } })
     return true
   } catch {
     // No notifications here (dev in a browser).

@@ -1,6 +1,6 @@
 [package]
 name = "claude-manager"
-version = "0.5.0"
+version = "0.5.1"
 description = "Pilote les comptes et sessions Claude Code de plusieurs machines Linux depuis une seule app."
 edition = "2021"
 license = "MIT"
@@ -42,6 +42,12 @@ tauri-plugin-process = "2"
 # La taille et la place de la fenêtre, remises à l'ouverture.
 tauri-plugin-window-state = "2"
 tauri-plugin-dialog = "2"
+
+# Linux : les onglets claude.ai sont des vues WebKitGTK à l'app, sans les
+# scripts de Tauri (voir src/claude_web.rs). Les versions de wry.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+webkit2gtk = { version = "3.1", features = ["v2_40"] }
 
 [dev-dependencies]
 tempfile = "3"

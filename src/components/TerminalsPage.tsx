@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { AppWindow, Columns2, ExternalLink, FolderOpen, House, PanelTopOpen, RotateCw, Rows2, StickyNote, X } from 'lucide-react'
+import { AppWindow, Columns2, ExternalLink, FolderOpen, House, LogIn, PanelTopOpen, RotateCw, Rows2, StickyNote, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, errorMessage } from '../api'
@@ -101,7 +101,10 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
     const info = all[id]
     if (!info) return { label: '', color: null }
     if (info.note) return { label: tabs.find((tab) => panes(tab.root).includes(id))?.title ?? 'Note', color: null }
-    if (info.web) return { label: `claude.ai · ${claudeWeb.windows.find((w) => w.id === info.web)?.name ?? info.label}`, color: null }
+    if (info.web) {
+      const w = claudeWeb.windows.find((each) => each.id === info.web)
+      return { label: `claude.ai · ${w?.name ?? info.label}`, color: w?.color ?? null }
+    }
     const host = hosts.data?.find((each) => each.id === info.hostId)
     if (info.files) {
       const folder = info.files.path?.replace(/\/+$/, '').split('/').at(-1) || (info.files.path ? '/' : '~')
@@ -313,8 +316,16 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
       return (
         <div key={node.id} className={`term-frame${drag?.what === 'pane' && drag.id === node.id ? ' dragged' : ''}`} data-pane={node.id}>
           <div className="term-bar" onPointerDown={startDrag('pane', node.id)} title="Glisser pour déplacer">
-            <AppWindow size={13} aria-hidden />
+            <AppWindow size={13} aria-hidden style={look.color ? { color: look.color } : undefined} />
             <span className="grow ellipsis">{look.label}</span>
+            <button
+              type="button"
+              className="ghost icon"
+              title="Se connecter ou vérifier l’appareil, dans une fenêtre à part (claude.ai refuse la connexion dans un onglet) : elle se ferme une fois l’appareil vérifié, et l’onglet suit"
+              onClick={() => api.claudeWebSignIn(web).catch(failed)}
+            >
+              <LogIn size={14} />
+            </button>
             <button type="button" className="ghost icon" title="Retour à claude.ai/code" onClick={() => api.claudeWebGo(web, true).catch(failed)}>
               <House size={14} />
             </button>
@@ -457,7 +468,7 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
               {onlyNotes(tab) ? (
                 <StickyNote size={13} aria-hidden />
               ) : onlyWeb(tab) ? (
-                <AppWindow size={13} aria-hidden />
+                <AppWindow size={13} aria-hidden style={tabColor(tab) ? { color: tabColor(tab)! } : undefined} />
               ) : (
                 <HostIcon host={tabHost(tab)} size={13} color={tabColor(tab)} />
               )}
@@ -529,7 +540,7 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
                     openWeb(w.id, w.name)
                   }}
                 >
-                  <AppWindow size={13} aria-hidden />
+                  <AppWindow size={13} aria-hidden style={w.color ? { color: w.color } : undefined} />
                   claude.ai · {w.name}
                 </button>
               ))}

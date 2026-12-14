@@ -997,6 +997,12 @@ pub async fn claude_web_go(app: AppHandle, id: String, home: bool) -> AppResult<
     crate::claude_web::go(&app, &id, home)
 }
 
+/// The account's sign-in window (claude.ai refuses to sign in a tab).
+#[tauri::command]
+pub async fn claude_web_sign_in(app: AppHandle, id: String) -> AppResult<()> {
+    crate::claude_web::sign_in(&app, &id)
+}
+
 /// The page in the computer's browser.
 #[tauri::command]
 pub async fn claude_web_in_browser(app: AppHandle, id: String) -> AppResult<()> {
@@ -1016,6 +1022,11 @@ pub async fn claude_web_add(name: String, email: Option<String>) -> AppResult<(s
 #[tauri::command]
 pub async fn claude_web_rename(id: String, name: String) -> AppResult<settings::Settings> {
     crate::claude_web::rename(&id, &name)
+}
+
+#[tauri::command]
+pub async fn claude_web_set_color(id: String, color: String) -> AppResult<settings::Settings> {
+    crate::claude_web::set_color(&id, &color)
 }
 
 #[tauri::command]
