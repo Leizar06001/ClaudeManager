@@ -1043,13 +1043,6 @@ pub async fn window_keys(
 /// the host name a plain name, so nothing the host says can add to what
 /// runs here.
 pub fn terminal_attach_args(host: &RemoteHost, attach: &str) -> AppResult<Vec<String>> {
-    fn plain(word: &str) -> bool {
-        !word.is_empty()
-            && word.len() <= 64
-            && word
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    }
     let hostname_ok = !host.hostname.is_empty()
         && host.hostname.len() <= 253
         && !host.hostname.starts_with(['-', '.'])
@@ -1057,34 +1050,65 @@ pub fn terminal_attach_args(host: &RemoteHost, attach: &str) -> AppResult<Vec<St
             .hostname
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
-    let words: Vec<&str> = attach.split(' ').collect();
-    let (socket, rest) = match words.as_slice() {
-        ["tmux", "-L", socket, rest @ ..] => (Some(*socket), rest),
-        ["tmux", rest @ ..] => (None, rest),
-        _ => (None, &[][..]),
-    };
-    let attach_ok = match rest {
-        ["attach", "-t", session, "\\;", "select-window", "-t", window] => {
-            plain(session)
-                && window.len() > 1
-                && window.starts_with('@')
-                && window[1..].bytes().all(|b| b.is_ascii_digit())
-        }
-        _ => false,
-    };
     let user_ok = host.ssh_user.as_deref().is_none_or(ssh_user_ok);
-    if !hostname_ok || !attach_ok || !socket.is_none_or(plain) || !user_ok {
+    let view = attach_view(attach, &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let Some(view) = view.filter(|_| hostname_ok && user_ok) else {
         return Err(AppError::Validation(
             "That isn't a tmux window to open in a terminal.".into(),
         ));
-    }
+    };
     // ssh joins the words after the host and hands them to the remote shell,
     // which reads `\;` as tmux's `;`.
     let target = match &host.ssh_user {
         Some(user) => format!("{user}@{}", host.hostname),
         None => host.hostname.clone(),
     };
-    Ok(vec!["-t".into(), "--".into(), target, attach.to_owned()])
+    Ok(vec!["-t".into(), "--".into(), target, view])
+}
+
+/// The command a terminal runs for the server's `attach`, checked as
+/// [`terminal_attach_args`] does: the window, in a view of its own.
+pub fn terminal_view(host: &RemoteHost, attach: &str) -> AppResult<String> {
+    let mut args = terminal_attach_args(host, attach)?;
+    Ok(args.pop().unwrap_or_default())
+}
+
+/// What a session of the app's views is called: the server's own, then this.
+const VIEW: &str = "-cmv";
+
+/// Pure: for exactly the server's `tmux [-L <socket>] attach -t <session> \;
+/// select-window -t @<n>`, the command that shows that window in a terminal
+/// of its own. Two clients of one tmux session share its current window: two
+/// tabs on two windows would both show the one picked last. So each terminal
+/// gets its own session, grouped with the server's (the same windows), gone
+/// when it closes. `suffix` (plain) tells the views apart.
+fn attach_view(attach: &str, suffix: &str) -> Option<String> {
+    fn plain(word: &str) -> bool {
+        !word.is_empty()
+            && word.len() <= 64
+            && word
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    }
+    let words: Vec<&str> = attach.split(' ').collect();
+    let (tmux, rest) = match words.as_slice() {
+        ["tmux", "-L", socket, rest @ ..] if plain(socket) => (format!("tmux -L {socket}"), rest),
+        ["tmux", rest @ ..] => ("tmux".to_owned(), rest),
+        _ => return None,
+    };
+    let ["attach", "-t", session, "\\;", "select-window", "-t", window] = rest else {
+        return None;
+    };
+    let window_ok = window.len() > 1 && window.starts_with('@') && window[1..].bytes().all(|b| b.is_ascii_digit());
+    if !plain(session) || !window_ok || !plain(suffix) {
+        return None;
+    }
+    // The server may name one of the views (they share its windows): back
+    // to its own session.
+    let session = session.rsplit_once(VIEW).map_or(*session, |(base, _)| base);
+    Some(format!(
+        "{tmux} new-session -t {session} -s {session}{VIEW}{suffix} \\; set-option destroy-unattached on \\; select-window -t {window}"
+    ))
 }
 
 /// A tmux window id: `@` and digits.
@@ -1110,6 +1134,40 @@ fn login_segment(login_id: &str) -> AppResult<&str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn each_terminal_gets_its_own_view_of_the_window() {
+        assert_eq!(
+            super::attach_view("tmux -L aip attach -t conductor \\; select-window -t @12", "ab12cd34").as_deref(),
+            Some("tmux -L aip new-session -t conductor -s conductor-cmvab12cd34 \\; set-option destroy-unattached on \\; select-window -t @12")
+        );
+        assert_eq!(
+            super::attach_view("tmux attach -t c \\; select-window -t @1", "x").as_deref(),
+            Some("tmux new-session -t c -s c-cmvx \\; set-option destroy-unattached on \\; select-window -t @1")
+        );
+    }
+
+    #[test]
+    fn a_view_leads_back_to_the_server_session() {
+        assert_eq!(
+            super::attach_view("tmux attach -t conductor-cmv1234 \\; select-window -t @7", "y").as_deref(),
+            Some("tmux new-session -t conductor -s conductor-cmvy \\; set-option destroy-unattached on \\; select-window -t @7")
+        );
+    }
+
+    #[test]
+    fn takes_only_the_server_attach() {
+        for bad in [
+            "tmux attach -t c \\; kill-server",
+            "tmux attach -t c;rm \\; select-window -t @1",
+            "tmux -L a;b attach -t c \\; select-window -t @1",
+            "tmux attach -t c \\; select-window -t @x",
+            "sh -c x",
+        ] {
+            assert_eq!(super::attach_view(bad, "x"), None, "{bad}");
+        }
+        assert_eq!(super::attach_view("tmux attach -t c \\; select-window -t @1", "a;b"), None);
+    }
+
     /// Against this PC's paired WSL machines, as the app asks them (`--ignored`).
     #[test]
     #[ignore]

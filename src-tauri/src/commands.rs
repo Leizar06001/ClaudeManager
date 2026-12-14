@@ -489,10 +489,11 @@ async fn ssh_user(list: &HostList, host: &RemoteHost) -> Option<String> {
 pub async fn open_terminal(host_id: String, attach: String) -> AppResult<()> {
     let list = list()?;
     let host = list.find(&host_id)?;
-    // Checks that `attach` is exactly a tmux attach for one window.
-    remote::terminal_attach_args(&host, &attach)?;
+    // Checks that `attach` is exactly a tmux attach for one window, and
+    // shows it in a tmux view of its own.
+    let view = remote::terminal_view(&host, &attach)?;
     let user = ssh_user(&list, &host).await;
-    ssh::open_attach(&host, user.as_deref(), &attach, &settings::load()?)
+    ssh::open_attach(&host, user.as_deref(), &view, &settings::load()?)
 }
 
 /// Opens a console that uninstalls the server from the host; the script
@@ -540,11 +541,11 @@ pub async fn terminal_open(
             });
         }
     }
-    if let Some(attach) = &attach {
-        remote::terminal_attach_args(&host, attach)?;
-    }
+    // A tmux window: checked, and shown in a view of its own (see
+    // `remote::terminal_view`).
+    let view = attach.as_deref().map(|attach| remote::terminal_view(&host, attach)).transpose()?;
     let user = ssh_user(&list, &host).await;
-    let (program, words) = ssh::terminal_command(&host, user.as_deref(), attach.as_deref(), &settings::load()?)?;
+    let (program, words) = ssh::terminal_command(&host, user.as_deref(), view.as_deref(), &settings::load()?)?;
     crate::terminal::open(app, &program, words, columns, rows, theme)
 }
 
