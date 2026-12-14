@@ -144,7 +144,7 @@ export function Overview({
           ) : (
             <h3>{key}</h3>
           )}
-          <table className="table">
+          <table className="table rows">
             <tbody>
               {group.map(({ host, account, session, serverTmux }) => {
                 const title = sessionTitle(session)

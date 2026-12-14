@@ -24,7 +24,7 @@ export function ArchivesPanel({ host, account }: { host: RemoteHost; account: st
       <h3>Sessions archivées</h3>
       {archived.isError && <p className="error">{errorMessage(archived.error)}</p>}
       <ErrorText error={action.error} />
-      <table className="table">
+      <table className="table rows">
         <tbody>
           {archived.data?.map((item) => {
             const s = { ...ids, sessionId: item.id, archive: item.archive }

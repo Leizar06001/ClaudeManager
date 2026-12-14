@@ -49,7 +49,7 @@ export function RcServersPanel({
       </p>
       {servers.isError && <p className="error">{errorMessage(servers.error)}</p>}
       <ErrorText error={action.error} />
-      <table className="table">
+      <table className="table rows">
         <tbody>
           {servers.data?.map((server) => {
             const title = server.name ?? shortPath(server.folder, info.data?.home)

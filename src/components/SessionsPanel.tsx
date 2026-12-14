@@ -115,7 +115,7 @@ export function SessionsPanel({
       </div>
       {sessions.isError && <p className="error">{errorMessage(sessions.error)}</p>}
       <ErrorText error={action.error} />
-      <table className="table">
+      <table className="table rows">
         <tbody>
           {running.map((session) => (
             <SessionRow key={session.id} session={session} home={home} serverTmux={serverTmux} ids={ids} action={action} onOpenWindow={onOpenWindow} afterLaunch={afterLaunch} />

@@ -128,7 +128,7 @@ function Forwards({ host }: { host: RemoteHost }) {
         </p>
       )}
       {list.length > 0 && (
-        <table className="table forwards">
+        <table className="table rows forwards">
           <tbody>
             {list.map((forward) => {
               const state = busy?.id === forward.id && busy.what === 'start' && forward.state !== 'running' ? 'starting' : forward.state
