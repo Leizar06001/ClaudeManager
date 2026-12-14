@@ -3,6 +3,16 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.1
+
+**Nouveau**
+- claude.ai : une couleur par compte (le carré devant son nom dans la barre latérale), reprise sur son onglet. Ouvert depuis la page d'un compte, il prend la couleur du compte.
+
+**Corrigé**
+- claude.ai : la connexion par e-mail échouait sur « Impossible de vérifier votre navigateur ». Elle se fait maintenant dans une fenêtre à part, qui s'ouvre quand claude.ai demande de se connecter (ou avec le bouton « Se connecter » de l'onglet), puis se ferme toute seule.
+- claude.ai : les sessions d'un compte qui exige des appareils vérifiés (Trusted devices) restaient bloquées sur « Vérifier cet appareil ». La fenêtre de connexion attend que claude.ai ait vérifié l'appareil avant de se fermer.
+- Terminaux, sous Linux : un clic molette ne colle plus la dernière sélection dans le terminal cliqué en dernier. Coller : Ctrl V, Ctrl Maj V ou clic droit.
+
 ## v0.5.0
 
 **Nouveau**
