@@ -3,6 +3,11 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.2
+
+**Corrigé**
+- Fenêtre étroite : les boutons ne sortent plus de l'écran. Ceux d'une session (page d'un compte, tableau de bord), d'un serveur Remote Control, d'une archive ou d'une redirection de port passent sous son titre ; ceux du haut des pages et des cadres, sous le titre aussi.
+
 ## v0.5.1
 
 **Nouveau**
