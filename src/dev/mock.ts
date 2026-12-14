@@ -329,7 +329,7 @@ const portForwards: Record<string, { id: string; localPort: number; remoteHost: 
 let nextForward = 2
 const portForward = (args: Record<string, unknown>) => portForwards[args.hostId as string]?.find((forward) => forward.id === args.forwardId)
 
-let settings = { theme: 'system', refreshSeconds: 5, autoUpdate: true, defaultSshKey: null, sshAcceptNewHostKeys: true, sessionClick: 'window', terminalOpen: 'app', terminalReuse: true, notify: true, favorites: [{ id: 'f1', name: 'Parser', hostId: 'h1', account: 'default', cwd: '/home/alex/projets/parser', trustFolder: true }], defaultModel: null, defaultEffort: null }
+let settings = { theme: 'system', refreshSeconds: 5, autoUpdate: true, defaultSshKey: null, sshAcceptNewHostKeys: true, sessionClick: 'window', terminalOpen: 'app', terminalReuse: true, notify: true, favorites: [{ id: 'f1', name: 'Parser', hostId: 'h1', account: 'default', cwd: '/home/alex/projets/parser', trustFolder: true }], defaultModel: null, defaultEffort: null, claudeWeb: [{ id: 'w1', name: 'Perso', email: null }] as { id: string; name: string; email: string | null }[] }
 
 function reply(cmd: string, args: Record<string, unknown>): unknown {
   const key = `${args.hostId}/${args.account}`
@@ -737,7 +737,25 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return { diskTotal: 512e9, diskFree: 61e9, memTotal: 32e9, memAvailable: 9e9, load1: 2.4, load5: 1.9, cpus: 8, uptimeSeconds: 864000 }
     case 'settings_get':
     case 'settings_set':
-      settings = { ...settings, ...((args.settings as object) ?? {}) }
+      settings = { ...settings, ...((args.settings as object) ?? {}), claudeWeb: settings.claudeWeb }
+      return settings
+    case 'claude_web_place':
+    case 'claude_web_hide':
+    case 'claude_web_close':
+    case 'claude_web_go':
+    case 'claude_web_in_browser':
+      return null
+    case 'claude_web_add':
+    {
+      const id = crypto.randomUUID()
+      settings = { ...settings, claudeWeb: [...settings.claudeWeb, { id, name: args.name as string, email: (args.email as string | null) ?? null }] }
+      return [settings, id]
+    }
+    case 'claude_web_rename':
+      settings = { ...settings, claudeWeb: settings.claudeWeb.map((w) => (w.id === args.id ? { ...w, name: args.name as string } : w)) }
+      return settings
+    case 'claude_web_remove':
+      settings = { ...settings, claudeWeb: settings.claudeWeb.filter((w) => w.id !== args.id) }
       return settings
     case 'plugin:dialog|save':
       return null

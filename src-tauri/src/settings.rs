@@ -38,6 +38,20 @@ pub struct Settings {
     pub default_model: Option<String>,
     /// The effort new accounts start with (`None`: Claude Code's default).
     pub default_effort: Option<String>,
+    /// claude.ai/code windows, each with its own sign-in.
+    pub claude_web: Vec<ClaudeWeb>,
+}
+
+/// A claude.ai/code window of the app, for one Claude account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeWeb {
+    pub id: String,
+    pub name: String,
+    /// The account's e-mail when the window was opened from its page: an
+    /// account's page finds its window by it.
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 /// A folder on a host, to start a session in for an account.
@@ -68,6 +82,7 @@ impl Default for Settings {
             favorites: Vec::new(),
             default_model: None,
             default_effort: None,
+            claude_web: Vec::new(),
         }
     }
 }

@@ -12,6 +12,8 @@ export interface SavedPane {
   note?: string
   /** The machine's files instead of a terminal: the folder shown (null: the home folder). */
   files?: { path: string | null }
+  /** claude.ai instead of a terminal: the account's id (settings' `claudeWeb`). */
+  web?: string
   label: string
   attach: string | null
   account: string | null
@@ -37,7 +39,7 @@ export function restoredState<P extends SavedPane>(text: string | null): Restore
   try {
     const saved = JSON.parse(text ?? 'null') as SavedTabs | null
     if (!saved || !Array.isArray(saved.tabs) || typeof saved.panes !== 'object') return empty
-    const tabs = saved.tabs.filter((tab) => panes(tab.root).length > 0 && panes(tab.root).every((id) => saved.panes[id]?.hostId || saved.panes[id]?.note))
+    const tabs = saved.tabs.filter((tab) => panes(tab.root).length > 0 && panes(tab.root).every((id) => saved.panes[id]?.hostId || saved.panes[id]?.note || saved.panes[id]?.web))
     if (tabs.length === 0) return empty
     const kept: Record<string, P> = {}
     for (const tab of tabs)

@@ -16,7 +16,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # Terminaux intégrés : le moteur de terminal d'Alacritty (celui de Zed), avec son PTY (ConPTY sous Windows).
 alacritty_terminal = "0.26"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["unstable"] }  # unstable : les pages claude.ai dans la fenêtre (Window::add_child)
 tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-notification = "2"

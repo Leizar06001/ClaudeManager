@@ -92,6 +92,16 @@ export interface Settings {
   favorites: Favorite[]
   defaultModel: string | null
   defaultEffort: string | null
+  /** claude.ai/code windows, each with its own sign-in (changed by `claudeWeb*`). */
+  claudeWeb: ClaudeWeb[]
+}
+
+/** A claude.ai/code window of the app, for one Claude account. */
+export interface ClaudeWeb {
+  id: string
+  name: string
+  /** The account's e-mail, when opened from an account's page. */
+  email: string | null
 }
 
 /** An account's settings.json: model, and effort per model id. */
@@ -587,6 +597,17 @@ export const api = {
   openInClaude: (bridgeSessionId: string, inApp: boolean) =>
     invoke<void>('open_in_claude', { bridgeSessionId, inApp }),
   openClaudeUrl: (url: string) => invoke<void>('open_claude_url', { url }),
+  /** Shows the account's claude.ai page over `place` (CSS pixels of the window). */
+  claudeWebPlace: (id: string, place: { x: number; y: number; width: number; height: number }) =>
+    invoke<void>('claude_web_place', { id, place }),
+  claudeWebHide: (id: string) => invoke<void>('claude_web_hide', { id }),
+  claudeWebClose: (id: string) => invoke<void>('claude_web_close', { id }),
+  claudeWebGo: (id: string, home: boolean) => invoke<void>('claude_web_go', { id, home }),
+  claudeWebInBrowser: (id: string) => invoke<void>('claude_web_in_browser', { id }),
+  /** The settings saved, and the new one's id. */
+  claudeWebAdd: (name: string, email: string | null) => invoke<[Settings, string]>('claude_web_add', { name, email }),
+  claudeWebRename: (id: string, name: string) => invoke<Settings>('claude_web_rename', { id, name }),
+  claudeWebRemove: (id: string) => invoke<Settings>('claude_web_remove', { id }),
   /** The host's port forwards, and how each runs now. */
   portForwardsList: (hostId: string) => invoke<PortForwardState[]>('port_forwards_list', { hostId }),
   /** Saved, not started. `localPort` null: the same as the host's, or the next free one; `remoteHost` null: localhost. */

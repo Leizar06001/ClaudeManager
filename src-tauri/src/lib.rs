@@ -1,3 +1,4 @@
+mod claude_web;
 mod commands;
 mod discover;
 mod claude_config;
@@ -134,6 +135,14 @@ pub fn run() {
             commands::open_tailscale_keys,
             commands::open_in_claude,
             commands::open_claude_url,
+            commands::claude_web_place,
+            commands::claude_web_hide,
+            commands::claude_web_close,
+            commands::claude_web_go,
+            commands::claude_web_in_browser,
+            commands::claude_web_add,
+            commands::claude_web_rename,
+            commands::claude_web_remove,
             commands::port_forwards_list,
             commands::port_forward_add,
             commands::port_forward_remove,

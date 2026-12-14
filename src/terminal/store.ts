@@ -31,6 +31,8 @@ export interface PaneInfo {
   note?: string
   /** The machine's files instead of a terminal: the folder shown (null: the home folder). */
   files?: { path: string | null }
+  /** claude.ai instead of a terminal (no machine): the account's id (settings' `claudeWeb`). */
+  web?: string
 }
 
 export interface Tab {
@@ -53,9 +55,9 @@ const SAVE_KEY = 'terminalTabs'
 
 function save(next: State) {
   const panes = Object.fromEntries(
-    Object.entries(next.panes).map(([id, { hostId, label, attach, account, sessionId, note, files }]) => [
+    Object.entries(next.panes).map(([id, { hostId, label, attach, account, sessionId, note, files, web }]) => [
       id,
-      { hostId, label, attach, account, sessionId, ...(note ? { note } : {}), ...(files ? { files } : {}) },
+      { hostId, label, attach, account, sessionId, ...(note ? { note } : {}), ...(files ? { files } : {}), ...(web ? { web } : {}) },
     ]),
   )
   try {
@@ -99,7 +101,7 @@ export function useTerminals(): State {
 }
 
 export function terminalCount(): number {
-  return Object.values(state.panes).filter((info) => !info.note && !info.files).length
+  return Object.values(state.panes).filter((info) => !info.note && !info.files && !info.web).length
 }
 
 // ---- The terminals' font size, the same for all, kept between runs. ----
@@ -300,6 +302,28 @@ export function splitFiles(target: string, edge: Exclude<Edge, 'center'>, path: 
   })
 }
 
+/**
+ * An account's claude.ai in a tab, and the terminals page shown. Its page is one webview: the tab
+ * already showing it comes to the front instead of a second one.
+ */
+export function openWeb(web: string, name: string): void {
+  const id = Object.values(state.panes).find((info) => info.web === web)?.id
+  const tab = id && state.tabs.find((each) => panes(each.root).includes(id))
+  if (id && tab) {
+    set({ ...state, active: tab.id, tabs: state.tabs.map((each) => (each.id === tab.id ? { ...each, focused: id } : each)) })
+  } else {
+    const info: PaneInfo = { ...newPane('', name, null), web }
+    const added: Tab = { id: newId('t'), root: pane(info.id), focused: info.id }
+    set({ tabs: [...state.tabs, added], active: added.id, panes: { ...state.panes, [info.id]: info } })
+  }
+  show?.()
+}
+
+/** The account is gone: its tabs close. */
+export function closeWeb(web: string): void {
+  for (const info of Object.values(state.panes)) if (info.web === web) closePane(info.id)
+}
+
 /** The tab's name; empty: its panes' again. */
 export function renameTab(tabId: string, title: string): void {
   set({ ...state, tabs: state.tabs.map((tab) => (tab.id === tabId ? { ...tab, title: title.trim() || undefined } : tab)) })
@@ -322,6 +346,7 @@ export function closePane(id: string): void {
   const info = state.panes[id]
   if (info?.termId != null) void api.terminalClose(info.termId)
   if (info?.note) void api.noteDelete(info.note).catch(() => {})
+  if (info?.web) void api.claudeWebClose(info.web).catch(() => {})
   const rest = { ...state.panes }
   delete rest[id]
   const tabs = state.tabs.flatMap((tab) => {

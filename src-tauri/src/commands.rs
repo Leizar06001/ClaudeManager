@@ -932,7 +932,9 @@ pub fn settings_get() -> AppResult<settings::Settings> {
 }
 
 #[tauri::command]
-pub fn settings_set(settings: settings::Settings) -> AppResult<settings::Settings> {
+pub fn settings_set(mut settings: settings::Settings) -> AppResult<settings::Settings> {
+    // The claude.ai windows change only through their own commands.
+    settings.claude_web = settings::load()?.claude_web;
     settings::save(&settings)
 }
 
@@ -968,6 +970,57 @@ pub fn open_in_claude(app: AppHandle, bridge_session_id: String, in_app: bool) -
         format!("https://claude.ai/code/{bridge_session_id}")
     };
     open(&app, &url)
+}
+
+// ---- claude.ai dans l'app ----
+// Async: a webview made in a synchronous command deadlocks on Windows.
+
+/// Shows an account's claude.ai/code page at `place` in the main window.
+#[tauri::command]
+pub async fn claude_web_place(app: AppHandle, id: String, place: crate::claude_web::Place) -> AppResult<()> {
+    crate::claude_web::place(&app, &id, place)
+}
+
+#[tauri::command]
+pub async fn claude_web_hide(app: AppHandle, id: String) -> AppResult<()> {
+    crate::claude_web::hide(&app, &id)
+}
+
+#[tauri::command]
+pub async fn claude_web_close(app: AppHandle, id: String) -> AppResult<()> {
+    crate::claude_web::close(&app, &id)
+}
+
+/// Back to claude.ai/code (`home`), or the same page again.
+#[tauri::command]
+pub async fn claude_web_go(app: AppHandle, id: String, home: bool) -> AppResult<()> {
+    crate::claude_web::go(&app, &id, home)
+}
+
+/// The page in the computer's browser.
+#[tauri::command]
+pub async fn claude_web_in_browser(app: AppHandle, id: String) -> AppResult<()> {
+    let url = crate::claude_web::url(&app, &id)?;
+    if !url.starts_with("https://") {
+        return Err(AppError::Validation("only web pages open in the browser".into()));
+    }
+    open(&app, &url)
+}
+
+#[tauri::command]
+pub async fn claude_web_add(name: String, email: Option<String>) -> AppResult<(settings::Settings, String)> {
+    let (settings, profile) = crate::claude_web::add(&name, email.as_deref())?;
+    Ok((settings, profile.id))
+}
+
+#[tauri::command]
+pub async fn claude_web_rename(id: String, name: String) -> AppResult<settings::Settings> {
+    crate::claude_web::rename(&id, &name)
+}
+
+#[tauri::command]
+pub async fn claude_web_remove(app: AppHandle, id: String) -> AppResult<settings::Settings> {
+    crate::claude_web::remove(&app, &id)
 }
 
 /// Opens the app's GitHub page.

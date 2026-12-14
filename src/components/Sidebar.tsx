@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChartColumn, Globe, KeyRound, LayoutDashboard, Monitor, PanelLeftClose, PanelLeftOpen, Settings, SquareTerminal, Star, Waypoints } from 'lucide-react'
+import { AppWindow, ChartColumn, Globe, KeyRound, LayoutDashboard, Monitor, PanelLeftClose, PanelLeftOpen, Settings, SquareTerminal, Star, Waypoints } from 'lucide-react'
 import { useState } from 'react'
 
 import { api, errorMessage, type RemoteHost } from '../api'
@@ -10,6 +10,7 @@ import { UpdateBanner } from './UpdateBanner'
 import { useRefreshInterval } from '../settings'
 import { useAttention } from '../activity'
 import { useFavorites } from '../favorites'
+import { useClaudeWeb } from '../claudeWeb'
 import { ask, askText, tell } from '../dialogs'
 import { HostBadges } from './HostBadges'
 import { openFiles, openInApp, useTerminals } from '../terminal/store'
@@ -83,6 +84,7 @@ export function Sidebar({
         <HostEntry key={host.id} host={host} selection={selection} collapsed={collapsed} onSelect={onSelect} />
       ))}
       {hosts.length === 0 && !collapsed && <p className="muted small pad-x">Aucune machine appairée.</p>}
+      <ClaudeWebNav collapsed={collapsed} />
       <div className="sidebar-foot">
         <button type="button" className="pair-button" title={collapsed ? 'Appairer une machine' : undefined} onClick={onPair}>
           +<span className="label"> Appairer une machine</span>
@@ -348,7 +350,7 @@ function TerminalsNav({
   onSelect: (selection: Selection) => void
 }) {
   const { panes } = useTerminals()
-  const count = Object.values(panes).filter((info) => !info.note && !info.files).length
+  const count = Object.values(panes).filter((info) => !info.note && !info.files && !info.web).length
   return (
     <button
       type="button"
@@ -360,5 +362,79 @@ function TerminalsNav({
       <span className="grow label">Terminaux</span>
       {count > 0 && <span className="count">{count}</span>}
     </button>
+  )
+}
+
+/** claude.ai/code in tabs, one per Claude account, each with its own sign-in. */
+function ClaudeWebNav({ collapsed }: { collapsed: boolean }) {
+  const { windows, open, add, rename, remove } = useClaudeWeb()
+  const menu = useContextMenu()
+
+  async function run(work: () => Promise<unknown>) {
+    try {
+      await work()
+    } catch (caught) {
+      void tell(errorMessage(caught))
+    }
+  }
+
+  async function create() {
+    const name = await askText(
+      'Nom (par exemple le compte Claude) : claude.ai s’ouvre dans un onglet avec sa propre connexion, et montre les sessions Remote Control de ce compte.',
+      '',
+    )
+    if (name?.trim()) void run(() => add(name.trim()))
+  }
+
+  return (
+    <>
+      <div className="nav-section claude-web-head">
+        <span className="label grow">claude.ai</span>
+        {!collapsed && (
+          <button type="button" className="ghost icon small" title="claude.ai pour un autre compte" aria-label="claude.ai pour un autre compte" onClick={create}>
+            +
+          </button>
+        )}
+      </div>
+      {windows.map((w) => (
+        <button
+          key={w.id}
+          type="button"
+          className="nav-item sub"
+          title={`${collapsed ? `${w.name}\n` : ''}Les sessions Remote Control de ce compte, sur claude.ai${w.email ? `\n${w.email}` : ''}`}
+          onClick={() => open(w)}
+          onContextMenu={(event) =>
+            menu.open(event, [
+              { label: 'Ouvrir', onClick: () => open(w) },
+              {
+                label: 'Renommer…',
+                onClick: async () => {
+                  const name = await askText('Nom de l’onglet claude.ai', w.name)
+                  if (name?.trim()) void run(() => rename(w.id, name.trim()))
+                },
+              },
+              menu.copy("Copier l'e-mail", w.email),
+              'separator',
+              {
+                label: 'Supprimer…',
+                danger: true,
+                onClick: async () => {
+                  if (!await ask(`Retirer claude.ai « ${w.name} » ? Sa connexion est effacée de ce PC (le compte et ses sessions ne changent pas).`)) return
+                  void run(() => remove(w.id))
+                },
+              },
+            ])
+          }
+        >
+          <AppWindow size={13} aria-hidden className="nav-icon" />
+          <span className="grow ellipsis label">{w.name}</span>
+        </button>
+      ))}
+      {windows.length === 0 && !collapsed && (
+        <button type="button" className="nav-item sub muted" onClick={create}>
+          <span className="label small">+ Ouvrir claude.ai pour un compte</span>
+        </button>
+      )}
+    </>
   )
 }

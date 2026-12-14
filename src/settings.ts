@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: Settings = {
   favorites: [],
   defaultModel: null,
   defaultEffort: null,
+  claudeWeb: [],
 }
 
 /** The app's settings (defaults until loaded), and a way to change some of them. */

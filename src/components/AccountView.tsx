@@ -12,6 +12,7 @@ import { WindowDialog } from './WindowDialog'
 import { useRefreshInterval } from '../settings'
 import { ask, askText } from '../dialogs'
 import { ColorChooser } from './ColorChooser'
+import { useClaudeWeb } from '../claudeWeb'
 
 export interface OpenWindow {
   window: TmuxWindow
@@ -47,6 +48,15 @@ export function AccountView({
   }, [open])
   const action = useAction()
   const ids = { hostId: host.id, account: name }
+  const claudeWeb = useClaudeWeb()
+
+  /** claude.ai/code in a tab, signed in as this account: made the first time. */
+  function openClaudeWeb() {
+    const email = account?.account?.email ?? null
+    const known = claudeWeb.forEmail(email)
+    if (known) claudeWeb.open(known)
+    else void action.run('claudeWeb', () => claudeWeb.add(email ?? name, email))
+  }
 
   async function logout(switching: boolean) {
     const running = account?.runningSessions ?? 0
@@ -120,6 +130,13 @@ export function AccountView({
           )}
           {account?.signedIn && (
             <>
+              <button
+                type="button"
+                title="claude.ai/code dans un onglet de l'app, connecté à ce compte : toutes ses sessions Remote Control, sur toutes les machines. La première fois, connecte-toi avec le même compte."
+                onClick={openClaudeWeb}
+              >
+                claude.ai
+              </button>
               <button type="button" onClick={() => logout(true)}>
                 Changer de compte…
               </button>

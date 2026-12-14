@@ -159,6 +159,21 @@ textarea {
   color: var(--muted);
   padding: 0.75rem 0.5rem 0.25rem;
 }
+.claude-web-host {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.claude-web-head {
+  display: flex;
+  align-items: center;
+}
+.claude-web-head button {
+  padding: 0 0.35rem;
+  line-height: 1.2;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
 .nav-item {
   display: flex;
   align-items: center;
