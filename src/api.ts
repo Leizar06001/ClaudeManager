@@ -27,6 +27,8 @@ export interface RemoteHost {
   tunnelPort: number | null
   /** A WSL distribution on this PC, reached on 127.0.0.1 and through wsl.exe instead of ssh. */
   wslDistro: string | null
+  /** The computer the app runs on: 127.0.0.1, and its shells and files right here, without ssh. */
+  local?: boolean
   /** Its icon, a name from src/hostIcons.ts (null: none yet). */
   icon: string | null
   /** Ports of this computer that lead, through ssh, to ports on the host. */
@@ -200,6 +202,15 @@ export interface TransferRequest {
 export interface HostActivity {
   sessions: { sessionId: string; state: string; at: number }[]
   accounts: Record<string, { agents: { sessionId: string; status: string | null; state: string | null }[] }>
+}
+
+/** The computer the app runs on (Linux), as a machine. */
+export interface LocalMachine {
+  /** Who the app runs as: the server runs as this user too. */
+  user: string | null
+  /** The server is installed for this user. */
+  server: boolean
+  tmux: boolean
 }
 
 /** A WSL distribution on this PC. */
@@ -466,8 +477,13 @@ type HAS = HA & { sessionId: string }
 export const api = {
   hostsList: () => invoke<RemoteHost[]>('hosts_list'),
   pairingPreview: (code: string) => invoke<PairingPreview>('pairing_preview', { code }),
-  hostPair: (code: string, label: string | null, overSsh: { user: string | null; host: string } | null = null) =>
-    invoke<RemoteHost>('host_pair', { code, label, overSsh }),
+  /** `replace`: the paired machine this code is for again (it keeps its id, name and settings). */
+  hostPair: (code: string, label: string | null, overSsh: { user: string | null; host: string } | null = null, replace: string | null = null) =>
+    invoke<RemoteHost>('host_pair', { code, label, overSsh, replace }),
+  /** null: not Linux. */
+  localMachine: () => invoke<LocalMachine | null>('local_machine'),
+  localInstall: () => invoke<void>('local_install'),
+  localPair: (label: string | null, replace: string | null = null) => invoke<RemoteHost>('local_pair', { label, replace }),
   hostSetSshHost: (hostId: string, sshHost: string | null) => invoke<RemoteHost>('host_set_ssh_host', { hostId, sshHost }),
   hostSetTunnel: (hostId: string, port: number | null) => invoke<RemoteHost>('host_set_tunnel', { hostId, port }),
   hostTunnelPort: (hostId: string) => invoke<number | null>('host_tunnel_port', { hostId }),
@@ -479,8 +495,8 @@ export const api = {
   wslStart: (hostId: string) => invoke<void>('wsl_start', { hostId }),
   wslDefaultFolder: (name: string) => invoke<string>('wsl_default_folder', { name }),
   wslInstall: (distro: string) => invoke<void>('wsl_install', { distro }),
-  wslPair: (distro: string, user: string | null, label: string | null) =>
-    invoke<RemoteHost>('wsl_pair', { distro, user, label }),
+  wslPair: (distro: string, user: string | null, label: string | null, replace: string | null = null) =>
+    invoke<RemoteHost>('wsl_pair', { distro, user, label, replace }),
   /** The server's new version. */
   serverUpdate: (hostId: string) => invoke<string>('server_update', { hostId }),
   pairingCodeOverSsh: (user: string | null, host: string) => invoke<string>('pairing_code_over_ssh', { user, host }),

@@ -50,6 +50,7 @@ const hosts: RemoteHost[] = [
 ]
 
 const wslInstalled = new Set<string>(['Ubuntu-22.04'])
+let localInstalled = false
 
 /** The demo's terminals: a prompt that echoes, Claude's screen for a tmux window. */
 let nextTerm = 1
@@ -564,6 +565,27 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
         icon: null,
       }
       hosts.push(host)
+      return host
+    }
+    case 'local_machine':
+      return { user: 'alex', server: localInstalled, tmux: true }
+    case 'local_install':
+      localInstalled = true
+      return null
+    case 'local_pair': {
+      const replaced = hosts.find((each) => each.id === args.replace)
+      const host: RemoteHost = {
+        ...hosts[0],
+        id: replaced?.id ?? 'local',
+        label: replaced?.label ?? (args.label as string | null) ?? 'PC-ALEX',
+        hostname: 'PC-ALEX',
+        addresses: ['127.0.0.1:7443'],
+        lastGoodAddress: '127.0.0.1:7443',
+        profiles: replaced?.profiles ?? {},
+        local: true,
+        icon: replaced?.icon ?? null,
+      }
+      if (!replaced) hosts.push(host)
       return host
     }
     case 'tailnet_peers':

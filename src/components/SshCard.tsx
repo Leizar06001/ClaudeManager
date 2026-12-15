@@ -67,6 +67,16 @@ export function SshCard({ host, home }: { host: RemoteHost; home: string | undef
     if (done) setWatchUntil(Date.now() + WATCH_FOR)
   }
 
+  if (host.local)
+    return (
+      <section className="card">
+        <h3>Accès</h3>
+        <p className="small">
+          <Badge tone="ok">Ce PC</Badge>{' '}
+          <span className="muted">par 127.0.0.1 : terminaux, fichiers et commandes tournent ici, sous ton utilisateur. Pas de SSH.</span>
+        </p>
+      </section>
+    )
   if (host.wslDistro)
     return (
       <section className="card">

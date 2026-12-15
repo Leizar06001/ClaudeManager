@@ -113,6 +113,7 @@ const OPEN_WAIT: Duration = Duration::from_secs(20);
 /// How long "nothing answers there" shows after ssh said it.
 const REFUSED_SHOWS: Duration = Duration::from_secs(30);
 
+const LOCAL_NOTE: &str = "Les ports de ce PC répondent déjà sur localhost : pas besoin de redirection.";
 const WSL_NOTE: &str = "Les ports de WSL répondent déjà sur localhost : pas besoin de redirection.";
 
 /// A port, from what the window sent: 1 to 65535.
@@ -300,6 +301,9 @@ fn add_with(
         .iter()
         .find(|host| host.id == host_id)
         .ok_or_else(|| AppError::NotFound(format!("remote host {host_id} not found")))?;
+    if host.local {
+        return Err(AppError::Validation(LOCAL_NOTE.into()));
+    }
     if host.wsl_distro.is_some() {
         return Err(AppError::Validation(WSL_NOTE.into()));
     }
@@ -422,6 +426,9 @@ pub fn start(host: &RemoteHost, user: Option<&str>, forward_id: &str) -> AppResu
 
 /// Start ssh for the forward, unless it runs already (`None`).
 fn spawn(host: &RemoteHost, user: Option<&str>, forward: &PortForward, key: &Key) -> AppResult<Option<Watch>> {
+    if host.local {
+        return Err(AppError::Validation(LOCAL_NOTE.into()));
+    }
     if host.wsl_distro.is_some() {
         return Err(AppError::Validation(WSL_NOTE.into()));
     }
@@ -591,7 +598,7 @@ pub fn at_launch(list: &HostList) -> Vec<(RemoteHost, String)> {
     list.load()
         .unwrap_or_default()
         .into_iter()
-        .filter(|host| host.wsl_distro.is_none())
+        .filter(|host| host.wsl_distro.is_none() && !host.local)
         .flat_map(|host| {
             host.port_forwards
                 .iter()

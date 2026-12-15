@@ -16,6 +16,7 @@ mod tunnel;
 mod tailscale;
 mod terminal;
 mod usage;
+mod local;
 mod wsl;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -123,6 +124,9 @@ pub fn run() {
             commands::wsl_start,
             commands::wsl_default_folder,
             commands::wsl_pair,
+            commands::local_machine,
+            commands::local_install,
+            commands::local_pair,
             commands::settings_get,
             commands::settings_set,
             commands::open_data_folder,

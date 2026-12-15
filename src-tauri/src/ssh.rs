@@ -195,7 +195,7 @@ fn target(host: &RemoteHost, user: Option<&str>) -> AppResult<String> {
 /// The key to use for `host`: its own, else the app's default, else ssh's.
 /// None through Tailscale SSH, which takes no key.
 fn key_for(host: &RemoteHost, settings: &Settings) -> AppResult<Option<String>> {
-    if host.ssh_via == SshVia::Tailscale || host.wsl_distro.is_some() {
+    if host.ssh_via == SshVia::Tailscale || host.wsl_distro.is_some() || host.local {
         return Ok(None);
     }
     host.ssh_key
@@ -247,8 +247,8 @@ pub fn ssh_host_ok(name: &str) -> bool {
 
 /// Try to get in without asking anything (`BatchMode`).
 pub fn probe(host: &RemoteHost, user: Option<&str>, settings: &Settings) -> AppResult<SshAccess> {
-    // WSL: `wsl.exe`, nothing to log into.
-    if host.wsl_distro.is_some() {
+    // WSL: `wsl.exe`, this computer: right here; nothing to log into.
+    if host.wsl_distro.is_some() || host.local {
         return Ok(SshAccess::Ready);
     }
     let key = key_for(host, settings)?;
@@ -275,6 +275,9 @@ pub fn run_batch(
     if let Some(distro) = &host.wsl_distro {
         let mut command = crate::wsl::command(distro, user, &["sh", "-c", remote])?;
         return run_watched(host, &mut command, input);
+    }
+    if host.local {
+        return run_watched(host, &mut crate::local::command(remote), input);
     }
     crate::ssh_agent::lock_expired();
     let key = key_for(host, settings)?;
@@ -503,6 +506,9 @@ pub fn terminal_command(
         }
         return Ok(("wsl.exe".to_owned(), words));
     }
+    if host.local {
+        return Ok(crate::local::terminal_command(attach));
+    }
     let key = key_for(host, settings)?;
     let mut words = vec!["-t".to_owned()];
     words.extend(base_options(key.as_deref(), settings));
@@ -521,6 +527,9 @@ pub fn open_running(host: &RemoteHost, user: Option<&str>, line: &str, settings:
         words.extend(["--exec".to_owned(), "sh".to_owned(), "-c".to_owned(), line.to_owned()]);
         return open_console_running("wsl.exe", &words);
     }
+    if host.local {
+        return open_console_running("sh", &["-c".to_owned(), line.to_owned()]);
+    }
     let key = key_for(host, settings)?;
     let mut words = vec!["-t".to_owned()];
     words.extend(base_options(key.as_deref(), settings));
@@ -534,6 +543,9 @@ pub fn open_shell(host: &RemoteHost, user: Option<&str>, settings: &Settings) ->
         let mut words = wsl_words(distro, user)?;
         words.extend(["--cd".to_owned(), "~".to_owned()]);
         return open_console_running("wsl.exe", &words);
+    }
+    if host.local {
+        return open_console_running("sh", &crate::local::shell_words());
     }
     open_console_running("ssh", &login_words(host, user, settings)?)
 }

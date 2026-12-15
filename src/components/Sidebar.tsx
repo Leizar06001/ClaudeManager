@@ -19,6 +19,7 @@ import { HostIcon, IconChooser, useSaveHost } from './HostIcon'
 
 /** How the app reaches the machine, for the icon beside its name. */
 function connection(host: RemoteHost): { icon: typeof Globe; title: string } {
+  if (host.local) return { icon: Monitor, title: 'Ce PC, sans SSH' }
   if (host.wslDistro) return { icon: Monitor, title: `Ce PC : la distribution WSL ${host.wslDistro}` }
   if (host.tunnelPort !== null) return { icon: KeyRound, title: 'Par un tunnel SSH' }
   const address = (host.lastGoodAddress ?? host.addresses[0] ?? '').split(':')[0]
@@ -146,7 +147,7 @@ function HostEntry({
   function hostMenu(event: React.MouseEvent) {
     menu.open(event, [
       { label: 'Ouvrir', onClick: () => onSelect({ kind: 'host', hostId: host.id }) },
-      { label: host.wslDistro ? 'Terminal' : 'Terminal SSH', onClick: () => openInApp(host.id, host.label) },
+      { label: host.wslDistro || host.local ? 'Terminal' : 'Terminal SSH', onClick: () => openInApp(host.id, host.label) },
       { label: 'Terminal externe', onClick: () => void change(() => api.openShell(host.id)) },
       { label: 'Fichiers', onClick: () => openFiles(host.id, host.label) },
       {

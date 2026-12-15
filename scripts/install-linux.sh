@@ -29,6 +29,7 @@
 #   CM_SERVER_VERSION=v0.11.0-cm.5   version du serveur (celle que l'app connaît)
 #   CM_NO_TAILSCALE=1                ancien nom de CM_NETWORK=lan
 #   CM_WSL=1                         lancé par l'app dans une distribution WSL de ce PC
+#   CM_LOCAL=1                       lancé par l'app sur le PC où elle tourne
 #   CM_PORT=7443                     le port du serveur (en WSL, un par distribution)
 
 # Le port du serveur.
@@ -149,7 +150,7 @@ admin_stage() {
   else
     # Ce script-ci (ses fonctions), pas un nouveau téléchargement.
     { declare -p CM_PORT NOT_LAN; declare -f; echo main; } | as_user "$user" "$user_home" \
-      CM_STAGE=user CM_NETWORK="$network" CM_SERVER_VERSION="${CM_SERVER_VERSION:-}" CM_ADMIN="$(id -un)" CM_WSL="${CM_WSL:-}"
+      CM_STAGE=user CM_NETWORK="$network" CM_SERVER_VERSION="${CM_SERVER_VERSION:-}" CM_ADMIN="$(id -un)" CM_WSL="${CM_WSL:-}" CM_LOCAL="${CM_LOCAL:-}"
   fi
 }
 
@@ -258,6 +259,11 @@ user_stage() {
   if [[ "${CM_WSL:-}" == "1" ]]; then
     say "Retourne dans Claude Manager : « Appairer » est apparu à côté de cette"
     say "distribution. Tu peux fermer cette fenêtre."
+    return
+  fi
+  if [[ "${CM_LOCAL:-}" == "1" ]]; then
+    say "Retourne dans Claude Manager : « Appairer ce PC » est apparu dans la"
+    say "fenêtre d'appairage. Tu peux fermer cette fenêtre."
     return
   fi
   "$server_name" pair ${hosts[@]+"${hosts[@]}"}

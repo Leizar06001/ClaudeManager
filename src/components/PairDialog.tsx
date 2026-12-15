@@ -8,7 +8,19 @@ import { Badge, ErrorText, Modal, useAction } from './ui'
 export const INSTALL_COMMAND =
   'curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/install-linux.sh | bash'
 
-export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaired: (host: RemoteHost) => void }) {
+/**
+ * Pairing a machine; or, with `repair`, a paired one again (its server reinstalled, its token lost): it keeps
+ * its name, icon and settings, whatever its new certificate.
+ */
+export function PairDialog({
+  onClose,
+  onPaired,
+  repair = null,
+}: {
+  onClose: () => void
+  onPaired: (host: RemoteHost) => void
+  repair?: RemoteHost | null
+}) {
   const [code, setCode] = useState('')
   const [label, setLabel] = useState('')
   const [preview, setPreview] = useState<PairingPreview | null>(null)
@@ -43,13 +55,73 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
 
   async function pair() {
     const host = await action.run('pair', () =>
-      api.hostPair(code.trim(), label.trim() || null, overSsh && target ? target : null),
+      api.hostPair(code.trim(), label.trim() || null, overSsh && target ? target : null, repair?.id ?? null),
     )
     if (host) onPaired(host)
   }
 
+  /** This PC or a WSL distribution: its code is made right here, nothing to paste. */
+  async function pairHere() {
+    if (!repair) return
+    const host = await action.run('here', () =>
+      repair.local ? api.localPair(null, repair.id) : api.wslPair(repair.wslDistro!, repair.sshUser, null, repair.id),
+    )
+    if (host) onPaired(host)
+  }
+
+  if (repair)
+    return (
+      <Modal title={`Appairer à nouveau : ${repair.label}`} onClose={onClose}>
+        <p className="small muted">
+          Le serveur a été réinstallé, ou l’app a perdu son accès : un nouveau code la rattache à cette machine, qui garde son
+          nom, son icône et ses réglages.
+        </p>
+        {repair.local || repair.wslDistro ? (
+          <p>
+            <button type="button" className="primary" onClick={pairHere} disabled={action.busy !== null}>
+              {action.busy === 'here' ? 'Appairage…' : repair.local ? 'Appairer ce PC à nouveau' : `Appairer ${repair.wslDistro} à nouveau`}
+            </button>{' '}
+            <span className="small muted">le code est demandé au serveur directement, sans rien recopier.</span>
+          </p>
+        ) : (
+          <p className="small">
+            Sur la machine, relance la commande d’installation (elle ne refait que ce qui manque) ou{' '}
+            <code>remote-control-conductor-server pair</code>, et colle le code qu’elle affiche :
+          </p>
+        )}
+        <label className="field">
+          {repair.local || repair.wslDistro ? 'Ou colle un code d’appairage' : 'Code d’appairage'}
+          <textarea rows={3} value={code} onChange={(e) => check(e.target.value)} spellCheck={false} autoFocus />
+        </label>
+        <ErrorText error={previewError} />
+        {preview && (
+          <div className="callout">
+            <div>
+              Adresses : <code>{preview.addresses.join(', ')}</code>
+            </div>
+            <div>
+              Empreinte du certificat : <code className="wrap">{preview.fingerprint}</code>
+            </div>
+            {preview.fingerprint !== repair.fingerprint && (
+              <p className="small warn-text">Ce n’est plus le même certificat : normal après une réinstallation, sinon vérifie-le.</p>
+            )}
+          </div>
+        )}
+        <ErrorText error={action.error} />
+        <div className="actions">
+          <button type="button" className="ghost" onClick={onClose}>
+            Annuler
+          </button>
+          <button type="button" className="primary" disabled={!preview || action.busy !== null} onClick={pair}>
+            {action.busy === 'pair' ? 'Appairage…' : 'Appairer avec ce code'}
+          </button>
+        </div>
+      </Modal>
+    )
+
   return (
     <Modal title="Appairer une machine" onClose={onClose}>
+      <LocalMachine onPaired={onPaired} />
       <ol className="steps">
         <li>
           Sur la machine Linux, lance cette commande. Elle te demande comment l'app joindra la machine (Tailscale,
@@ -223,6 +295,73 @@ function TailnetMachines({ onCode }: { onCode: (code: string) => void }) {
           })}
         </tbody>
       </table>
+      <ErrorText error={action.error} />
+    </div>
+  )
+}
+
+/**
+ * The computer the app runs on (Linux): the server installed here, for this user, on 127.0.0.1 only, then
+ * paired in one click. Its terminals and files then need no ssh.
+ */
+function LocalMachine({ onPaired }: { onPaired: (host: RemoteHost) => void }) {
+  const [watchUntil, setWatchUntil] = useState(0)
+  const hosts = useQuery({ queryKey: ['hosts'], queryFn: api.hostsList })
+  const here = useQuery({
+    queryKey: ['localMachine'],
+    queryFn: api.localMachine,
+    refetchInterval: () => (Date.now() < watchUntil ? 3_000 : false),
+  })
+  const action = useAction()
+
+  async function install() {
+    const done = await action.run('install', () => api.localInstall().then(() => true))
+    if (done) setWatchUntil(Date.now() + INSTALL_WATCH)
+  }
+
+  async function pair() {
+    const host = await action.run('pair', () => api.localPair(null))
+    if (host) onPaired(host)
+  }
+
+  // Not Linux.
+  if (!here.data) return null
+  const paired = (hosts.data ?? []).find((host) => host.local)
+  return (
+    <div className="callout small">
+      <div className="row">
+        <span className="grow">
+          <strong>Ce PC</strong>
+          <span className="muted">
+            {' '}
+            · Claude tourne ici, sous ton utilisateur{here.data.user ? ` (${here.data.user})` : ''} : terminaux et fichiers sans
+            SSH, serveur joignable seulement depuis ce PC.
+          </span>
+        </span>
+        {paired ? (
+          <Badge tone="ok">appairé : {paired.label}</Badge>
+        ) : here.data.server ? (
+          <>
+            <button type="button" className="link" onClick={install} disabled={action.busy !== null}>
+              Réinstaller
+            </button>
+            <button type="button" className="primary" onClick={pair} disabled={action.busy !== null}>
+              {action.busy === 'pair' ? 'Appairage…' : 'Appairer ce PC'}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="primary" onClick={install} disabled={action.busy !== null}>
+            Installer sur ce PC
+          </button>
+        )}
+      </div>
+      {!paired && !here.data.server && (
+        <p className="muted">
+          Une console installe {here.data.tmux ? '' : 'tmux, '}Claude Code et le serveur (ton mot de passe sudo peut être demandé
+          une fois), puis « Appairer ce PC » apparaît ici.
+        </p>
+      )}
+      {Date.now() < watchUntil && !here.data.server && <p className="muted">Une console travaille… la suite apparaît ici quand elle a fini.</p>}
       <ErrorText error={action.error} />
     </div>
   )

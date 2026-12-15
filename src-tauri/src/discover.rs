@@ -140,6 +140,7 @@ pub fn pairing_code(user: Option<&str>, host: &str, settings: &Settings) -> AppR
         ssh_host: None,
         tunnel_port: None,
         wsl_distro: None,
+        local: false,
         icon: None,
         port_forwards: Vec::new(),
     };

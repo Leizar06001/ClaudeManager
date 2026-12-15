@@ -17,12 +17,12 @@ const STATES: Record<PortForwardState['state'], { tone: 'ok' | 'info' | 'muted' 
 
 /** Ports of the machine reached from this computer, through ssh: a site that runs there, opened here. */
 export function PortForwards({ host }: { host: RemoteHost }) {
-  if (host.wslDistro)
+  if (host.wslDistro || host.local)
     return (
       <section className="card" id="host-forwards">
         <h3>Redirections de ports</h3>
         <p className="small muted">
-          Les ports de WSL répondent déjà sur localhost : <code>http://localhost:&lt;port&gt;</code>
+          Les ports {host.local ? 'de ce PC' : 'de WSL'} répondent déjà sur localhost : <code>http://localhost:&lt;port&gt;</code>
         </p>
       </section>
     )

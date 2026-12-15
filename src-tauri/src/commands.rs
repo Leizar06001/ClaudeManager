@@ -41,8 +41,41 @@ pub async fn host_pair(
     code: String,
     label: Option<String>,
     over_ssh: Option<remote::PairOverSsh>,
+    replace: Option<String>,
 ) -> AppResult<RemoteHost> {
-    remote::pair(&list()?, secrets::store(), &code, label, over_ssh, None).await
+    remote::pair(&list()?, secrets::store(), &code, label, over_ssh, None, replace.as_deref()).await
+}
+
+/// This computer as a machine (Linux): `None` elsewhere.
+#[tauri::command]
+pub async fn local_machine() -> AppResult<Option<crate::local::Machine>> {
+    tauri::async_runtime::spawn_blocking(crate::local::machine)
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
+}
+
+/// Opens a console that installs the server on this computer, for this
+/// user, listening on 127.0.0.1 only.
+#[tauri::command]
+pub fn local_install() -> AppResult<()> {
+    let hosts = list()?.load()?;
+    let mine = hosts.iter().find(|host| host.local).map(|host| crate::tunnel::remote_port(&host.addresses));
+    let taken: Vec<u16> = hosts
+        .iter()
+        .filter(|host| host.wsl_distro.is_some())
+        .map(|host| crate::tunnel::remote_port(&host.addresses))
+        .collect();
+    crate::local::install(mine, &taken)
+}
+
+/// Pairs with the server on this computer in one go: its code made right
+/// here. `replace`: the paired host it is again.
+#[tauri::command]
+pub async fn local_pair(label: Option<String>, replace: Option<String>) -> AppResult<RemoteHost> {
+    let code = tauri::async_runtime::spawn_blocking(crate::local::pairing_code)
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
+    remote::pair(&list()?, secrets::store(), &code, label, None, Some(remote::PairHere::Local), replace.as_deref()).await
 }
 
 /// This PC's WSL distributions, and which have the server.
@@ -92,7 +125,7 @@ pub fn wsl_install(distro: String) -> AppResult<()> {
 /// Pairs with the server in a WSL distribution: its code, fetched through
 /// `wsl.exe`, and 127.0.0.1 as its address.
 #[tauri::command]
-pub async fn wsl_pair(distro: String, user: Option<String>, label: Option<String>) -> AppResult<RemoteHost> {
+pub async fn wsl_pair(distro: String, user: Option<String>, label: Option<String>, replace: Option<String>) -> AppResult<RemoteHost> {
     let user = user.map(|user| user.trim().to_owned()).filter(|user| !user.is_empty());
     let (for_code, user_for_code) = (distro.clone(), user.clone());
     let (code, user) = tauri::async_runtime::spawn_blocking(move || crate::wsl::pairing_code(&for_code, user_for_code.as_deref()))
@@ -100,7 +133,8 @@ pub async fn wsl_pair(distro: String, user: Option<String>, label: Option<String
         .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
     let label = label.or_else(|| Some(format!("{distro} (WSL)")));
     let in_wsl = remote::PairInWsl { distro: distro.clone(), user };
-    remote::pair(&list()?, secrets::store(), &code, label, None, Some(in_wsl)).await.map_err(|err| match err {
+    let replace = replace.as_deref();
+    remote::pair(&list()?, secrets::store(), &code, label, None, Some(remote::PairHere::Wsl(in_wsl)), replace).await.map_err(|err| match err {
         AppError::Validation(_) => err,
         // Installed for the local network only, it turns 127.0.0.1 away.
         other => AppError::Remote {

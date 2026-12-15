@@ -1227,10 +1227,11 @@ fn with_session<T>(host: &RemoteHost, user: Option<&str>, work: impl Fn(&mut dyn
 
 // ---- WSL ----
 
-/// A WSL machine's files, through `wsl.exe` as its user.
+/// A WSL machine's files, through `wsl.exe` as its user; or, without a
+/// distribution, this computer's, through the same commands run right here.
 #[derive(Clone)]
 struct Wsl {
-    distro: String,
+    distro: Option<String>,
     user: Option<String>,
 }
 
@@ -1349,8 +1350,13 @@ fn parse_listing(out: &[u8]) -> Option<(String, Vec<Entry>)> {
 
 impl Wsl {
     fn command(&self, script: Option<&str>, args: &[&str]) -> Done<Command> {
-        crate::wsl::command(&self.distro, self.user.as_deref(), &wsl_words(script, args))
-            .map_err(|err| Fail::Lost(err.to_string()))
+        let words = wsl_words(script, args);
+        let Some(distro) = &self.distro else {
+            let mut command = Command::new(words[0]);
+            command.args(&words[1..]);
+            return Ok(command);
+        };
+        crate::wsl::command(distro, self.user.as_deref(), &words).map_err(|err| Fail::Lost(err.to_string()))
     }
 
     /// What it printed, or why it failed (about `path`).
@@ -1396,7 +1402,7 @@ impl Fs for Wsl {
         // Asked once per distribution and user: one wsl.exe less per folder.
         static HOMES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
         let homes = HOMES.get_or_init(Default::default);
-        let key = format!("{}\n{}", self.distro, self.user.as_deref().unwrap_or_default());
+        let key = format!("{}\n{}", self.distro.as_deref().unwrap_or_default(), self.user.as_deref().unwrap_or_default());
         if let Some(home) = lock(homes).get(&key) {
             return Ok(home.clone());
         }
@@ -1831,6 +1837,9 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send 
 async fn place(host_id: &str) -> AppResult<Place> {
     let list = HostList::default_list()?;
     let host = list.find(host_id)?;
+    if host.local {
+        return Ok(Place::Wsl(Wsl { distro: None, user: None }));
+    }
     let user = user_for(&list, &host).await;
     let Some(distro) = host.wsl_distro.clone() else {
         return Ok(Place::Ssh(host, user));
@@ -1840,7 +1849,7 @@ async fn place(host_id: &str) -> AppResult<Place> {
     if !blocking(move || Ok(crate::wsl::running(&asked))).await? {
         return Err(AppError::Remote { code: "wsl_stopped".into(), message: format!("{distro} (WSL) est arrêtée.") });
     }
-    Ok(Place::Wsl(Wsl { distro, user }))
+    Ok(Place::Wsl(Wsl { distro: Some(distro), user }))
 }
 
 fn checked(path: &str) -> AppResult<String> {
@@ -2513,6 +2522,23 @@ mod tests {
         assert_eq!(error.to_string(), "La machine refuse : /home/alex/x");
     }
 
+    /// This computer's files: the same commands as in WSL, run right here.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn local_round_trip() {
+        let mut here = Wsl { distro: None, user: None };
+        assert!(here.home().unwrap().starts_with('/'));
+        let base = format!("/tmp/cm-files-local-{}", std::process::id());
+        here.mkdir(&base).unwrap();
+        let name = format!("{base}/a b 'q' $(id)");
+        here.mkdir(&name).unwrap();
+        let (path, entries) = here.list(&base).unwrap();
+        assert_eq!(path, base);
+        assert_eq!(entries.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(), vec!["a b 'q' $(id)"]);
+        assert!(matches!(here.list("/nope-cm"), Err(Fail::Said { why: Why::NotFound, .. })));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
     /// Through the real wsl.exe, in the first distribution that runs (none
     /// is started): names with quotes, spaces, `$(…)`, `%…%` and a newline
     /// cross the Windows command line as they are. By hand, on Windows:
@@ -2532,7 +2558,7 @@ mod tests {
             eprintln!("no WSL distribution runs: nothing tried");
             return;
         };
-        let mut wsl = Wsl { distro, user: None };
+        let mut wsl = Wsl { distro: Some(distro), user: None };
         assert!(wsl.home().unwrap().starts_with('/'));
         let base = format!("/tmp/cm-files-test-{}", std::process::id());
         wsl.mkdir(&base).unwrap();

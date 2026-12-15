@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { AppWindow, Columns2, ExternalLink, FolderOpen, House, LogIn, PanelTopOpen, RotateCw, Rows2, StickyNote, X } from 'lucide-react'
+import { AppWindow, Columns2, ExternalLink, FolderOpen, House, LogIn, PanelTopOpen, RotateCw, Rows2, SquareTerminal, StickyNote, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, errorMessage } from '../api'
@@ -396,6 +396,9 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
           >
             <FolderOpen size={14} />
           </button>
+          <button type="button" className="ghost icon" title="Un terminal de la machine à droite" onClick={() => split(node.id, 'right')}>
+            <SquareTerminal size={14} />
+          </button>
           {tab.root.kind === 'split' && (
             <button type="button" className="ghost icon" title="Dans un onglet à part" onClick={() => detach(node.id)}>
               <PanelTopOpen size={14} />
@@ -458,6 +461,7 @@ export function TerminalsPage({ hidden }: { hidden: boolean }) {
                   tab.title ? { label: 'Nom automatique', onClick: () => renameTab(tab.id, '') } : null,
                   'separator',
                   { label: 'Ajouter une note', onClick: () => splitNote(tab.focused, 'right') },
+                  all[tab.focused]?.hostId ? { label: 'Ajouter un terminal', onClick: () => split(tab.focused, 'right') } : null,
                   all[tab.focused] && !all[tab.focused].note && !all[tab.focused].web ? { label: 'Ajouter les fichiers', onClick: () => filesBeside(tab.focused) } : null,
                   'separator',
                   { label: 'Fermer l’onglet', onClick: () => closeTabAsked(tab) },

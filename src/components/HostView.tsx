@@ -17,6 +17,7 @@ import { openFiles, openInApp } from '../terminal/store'
 import { WslStopped } from './WslStart'
 import { IconChooser } from './HostIcon'
 import { PortForwards } from './PortForwards'
+import { PairDialog } from './PairDialog'
 
 export function HostView({
   host,
@@ -51,6 +52,7 @@ export function HostView({
   })
   const action = useAction()
   const [suffix, setSuffix] = useState<string | null>(null)
+  const [repairing, setRepairing] = useState(false)
   async function rename() {
     const label = await askText('Nouveau nom de la machine', host.label)
     if (label) await action.run('rename', () => api.hostRename(host.id, label))
@@ -106,7 +108,7 @@ export function HostView({
         </div>
         <div className="actions">
           <button type="button" onClick={() => openInApp(host.id, host.label)}>
-            {host.wslDistro ? 'Terminal' : 'Terminal SSH'}
+            {host.wslDistro || host.local ? 'Terminal' : 'Terminal SSH'}
           </button>
           <button type="button" onClick={() => openFiles(host.id, host.label)}>
             Fichiers
@@ -114,12 +116,25 @@ export function HostView({
           <button type="button" onClick={rename}>
             Renommer
           </button>
+          <button type="button" onClick={() => setRepairing(true)} title="Un nouveau code d’appairage : serveur réinstallé, accès perdu…">
+            Appairer à nouveau
+          </button>
           <button type="button" className="danger" onClick={remove}>
             Retirer
           </button>
         </div>
       </header>
       <ErrorText error={action.error} />
+      {repairing && (
+        <PairDialog
+          repair={host}
+          onClose={() => setRepairing(false)}
+          onPaired={() => {
+            setRepairing(false)
+            void queryClient.invalidateQueries()
+          }}
+        />
+      )}
 
       <section className="card" id="host-machine">
         <h3>Machine</h3>

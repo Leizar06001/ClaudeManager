@@ -83,18 +83,34 @@ pub struct PairInWsl {
     pub user: Option<String>,
 }
 
+/// A server on this PC: in a WSL distribution, or on the computer itself.
+#[derive(Debug, Clone)]
+pub enum PairHere {
+    Wsl(PairInWsl),
+    Local,
+}
+
 /// Pair with the host a code names: trade its secret for a token over a
 /// connection pinned to its certificate, keep the token in `secrets`, and
 /// add (or, when already paired with that certificate, refresh) the host.
+/// `replace`: the paired host this pairing is for, whatever its certificate
+/// (its server was reinstalled, its token lost): it keeps its id, name and
+/// settings.
 pub async fn pair(
     list: &HostList,
     secrets: &dyn SecretStore,
     code: &str,
     label: Option<String>,
     over_ssh: Option<PairOverSsh>,
-    in_wsl: Option<PairInWsl>,
+    here: Option<PairHere>,
+    replace: Option<&str>,
 ) -> AppResult<RemoteHost> {
     let code = read_code(code)?;
+    let in_wsl = match &here {
+        Some(PairHere::Wsl(wsl)) => Some(wsl.clone()),
+        _ => None,
+    };
+    let local = matches!(here, Some(PairHere::Local));
     if let Some(over) = &over_ssh {
         if !crate::ssh::ssh_host_ok(over.host.trim()) {
             return Err(AppError::Validation(format!("{:?} isn't a host name or an IP address", over.host)));
@@ -110,10 +126,10 @@ pub async fn pair(
             .await
             .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))??;
     }
-    let existing = list
-        .load()?
-        .into_iter()
-        .find(|host| host.fingerprint == code.fp);
+    let existing = match replace {
+        Some(id) => Some(list.find(id)?),
+        None => list.load()?.into_iter().find(|host| host.fingerprint == code.fp),
+    };
     let candidate = RemoteHost {
         id: existing
             .as_ref()
@@ -121,8 +137,8 @@ pub async fn pair(
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
         label: "the server".into(),
         hostname: String::new(),
-        // WSL: on this PC, through localhost.
-        addresses: match &in_wsl {
+        // WSL, this computer: on this PC, through localhost.
+        addresses: match &here {
             Some(_) => vec![format!("127.0.0.1:{}", crate::tunnel::remote_port(&code.hosts))],
             None => code.hosts.clone(),
         },
@@ -138,6 +154,7 @@ pub async fn pair(
         ssh_user: match (&over_ssh, &in_wsl) {
             (Some(over), _) => over.user.clone(),
             (_, Some(wsl)) => wsl.user.clone(),
+            _ if local => crate::local::user(),
             _ => existing.as_ref().and_then(|host| host.ssh_user.clone()),
         },
         ssh_key: existing.as_ref().and_then(|host| host.ssh_key.clone()),
@@ -146,14 +163,19 @@ pub async fn pair(
             Some(over) => Some(over.host.trim().to_owned()),
             None => existing.as_ref().and_then(|host| host.ssh_host.clone()),
         },
-        tunnel_port: match (&over_ssh, &in_wsl) {
+        tunnel_port: match (&over_ssh, &here) {
             (Some(_), _) => Some(crate::tunnel::remote_port(&code.hosts)),
             (_, Some(_)) => None,
             _ => existing.as_ref().and_then(|host| host.tunnel_port),
         },
-        wsl_distro: match &in_wsl {
-            Some(wsl) => Some(wsl.distro.clone()),
-            None => existing.as_ref().and_then(|host| host.wsl_distro.clone()),
+        wsl_distro: match (&in_wsl, &here) {
+            (Some(wsl), _) => Some(wsl.distro.clone()),
+            (None, Some(_)) => None,
+            _ => existing.as_ref().and_then(|host| host.wsl_distro.clone()),
+        },
+        local: match &here {
+            Some(_) => local,
+            None => existing.as_ref().is_some_and(|host| host.local),
         },
         // Pairing again keeps its icon too, and its port forwards.
         icon: existing.as_ref().and_then(|host| host.icon.clone()),

@@ -76,6 +76,13 @@ le service, qui tourne même déconnecté, et affiche à la fin un code d'appair
 réseau déjà choisi, met le serveur à jour sans couper les sessions, et donne un nouveau code.
 Sans terminal, `CM_NETWORK=tailscale|lan|ssh` et `CM_USER=<nom>` répondent aux questions.
 
+**Le PC où tourne l'app** (Linux) : dans **+ Appairer une machine**, « Installer sur ce PC » lance le même
+script pour ton utilisateur, serveur joignable seulement depuis ce PC, puis « Appairer ce PC » l'appaire sans
+code à recopier. Ses terminaux, ses fichiers et ses commandes tournent ensuite directement, sans SSH.
+
+Une machine déjà appairée dont le serveur a été réinstallé (ou dont l'app a perdu l'accès) : **Appairer à
+nouveau**, sur sa page, avec un nouveau code ; elle garde son nom, son icône et ses réglages.
+
 Pour SSH, l'utilisateur par défaut est le propriétaire du dossier personnel de la machine, et
 tout se règle dans l'app (page de la machine, carte **Accès SSH**) : utilisateur, clé, et
 **Installer la clé sur la machine** pour ne plus taper de mot de passe.
