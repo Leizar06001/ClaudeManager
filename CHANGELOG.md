@@ -3,6 +3,13 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.3
+
+**Nouveau**
+- Ce PC comme machine (Linux) : dans « + Appairer une machine », « Installer sur ce PC » installe le serveur pour ton utilisateur, joignable seulement depuis ce PC, puis « Appairer ce PC » l'appaire sans code à recopier. Ses terminaux, ses fichiers et ses commandes tournent directement, sans SSH.
+- « Appairer à nouveau », sur la page d'une machine : un nouveau code la rattache, même si son serveur a été réinstallé (nouveau certificat). Elle garde son nom, son icône et ses réglages. Pour ce PC et une distribution WSL, en un clic.
+- Terminaux : un bouton dans la barre d'un terminal ouvre un terminal de la même machine à droite, et « Ajouter un terminal » dans le menu d'un onglet.
+
 ## v0.5.2
 
 **Corrigé**
