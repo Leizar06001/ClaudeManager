@@ -3,6 +3,11 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.4
+
+**Amélioré**
+- Une session peut se lancer dans n'importe quel dossier de la machine, plus seulement sous le dossier personnel : le sélecteur remonte jusqu'à `/`. Il faut le serveur 0.11.0-cm.6 (badge « màj serveur » sur les machines plus anciennes).
+
 ## v0.5.3
 
 **Nouveau**
