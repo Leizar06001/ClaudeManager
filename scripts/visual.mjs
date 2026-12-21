@@ -173,7 +173,7 @@ try {
   await shot('02f-security')
   await page.locator('.nav-item', { hasText: 'vps-ovh' }).click()
   await page.getByText('Le serveur de cette machine est trop ancien').waitFor()
-  await page.getByRole('button', { name: /Mettre à jour le serveur/ }).click()
+  await page.locator('#host-machine').getByRole('button', { name: /Mettre à jour le serveur/ }).click()
   await page.locator('.dialog-body button[type=submit]').click()
   await page.getByText('Serveur mis à jour : 0.11.0-cm.4.').waitFor()
   if (await page.getByText('PC qui pilotent cette machine').count()) failures.push('an old server shows the PC list')

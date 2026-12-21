@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, errorMessage, isWslStopped, tmuxAttach, type RemoteSession, type TermRun } from '../api'
 import { color256 } from '../ansi'
@@ -156,11 +156,13 @@ export function TerminalPane({
           staleTime: 0,
         })
       } catch (error) {
+        // A stopped WSL distribution: its own message, and « Démarrer ».
+        if (isWslStopped(error)) throw error
         throw new Error(`Impossible de retrouver la fenêtre de la session : ${errorMessage(error)}`)
       }
       const session = list.find((each) => each.id === sessionId)
       if (!session) throw new Error('Cette session n’existe plus.')
-      if (!session.window) throw new Error('Cette session ne tourne pas : relance-la, puis « Réessayer ».')
+      if (!session.window) throw new Error(NOT_RUNNING)
       const current = tmuxAttach(session.window)
       if (current !== info.attach) updatePane(info.id, { attach: current })
       return current
@@ -171,6 +173,28 @@ export function TerminalPane({
       .catch((error: unknown) => updatePane(info.id, { error: errorMessage(error), wslStopped: isWslStopped(error) }))
       .finally(() => opening.delete(info.id))
   }, [size, info.id, info.termId, info.hostId, info.attach, info.error])
+
+  // The session's window, as its server says now (the terminals page keeps the list up to date).
+  const sessions = useQuery({
+    queryKey: ['sessions', info.hostId, info.account],
+    queryFn: () => api.sessionsList({ hostId: info.hostId, account: info.account ?? '' }),
+    enabled: Boolean(info.sessionId && info.account),
+  })
+  const liveWindow = sessions.data?.find((each) => each.id === info.sessionId)?.window?.windowId ?? null
+  // Restarted (here, from another app, by the server): tmux closed its window and moved this terminal's view
+  // to another session's window. Opened again, on the session's new window.
+  useEffect(() => {
+    // Started again: it opens, on its window.
+    if (liveWindow && info.termId === null && info.error === NOT_RUNNING) {
+      updatePane(info.id, { error: null })
+      return
+    }
+    const shown = shownWindow(info.attach)
+    if (!liveWindow || !shown || shown === liveWindow || info.termId === null) return
+    const old = info.termId
+    updatePane(info.id, { termId: null, exited: undefined, error: null })
+    void api.terminalClose(old).catch(() => {})
+  }, [liveWindow, info.attach, info.termId, info.id, info.error])
 
   // A pane that comes back (moved, another tab) gets the screen again.
   useEffect(() => {
@@ -394,4 +418,12 @@ export function TerminalPane({
       )}
     </div>
   )
+}
+
+/** A session's terminal whose session doesn't run: it opens on its own when the session starts again. */
+const NOT_RUNNING = 'Cette session ne tourne pas : son terminal s’ouvrira quand elle sera relancée.'
+
+/** Pure: the tmux window a session's attach command shows (`@12`), else null. */
+export function shownWindow(attach: string | null): string | null {
+  return attach?.match(/select-window -t (@\d+)$/)?.[1] ?? null
 }

@@ -25,6 +25,14 @@ export function sessionTitle(session: RemoteSession): string {
  * or ssh. A window the server didn't open (started by hand) can only be
  * reached by ssh, so that's what it gets.
  */
+/**
+ * The window is in the server's tmux session: named by it, or by one of the app's views of it (`<session>-cmv…`,
+ * which the server may name since they hold its windows too).
+ */
+export function ownTmux(window: { session: string } | null, serverTmux: string | undefined): boolean {
+  return Boolean(window && serverTmux !== undefined && (window.session === serverTmux || window.session.startsWith(`${serverTmux}-cmv`)))
+}
+
 export function clickAction(
   session: RemoteSession,
   serverTmux: string | undefined,
@@ -34,7 +42,7 @@ export function clickAction(
   if (setting === 'none' || !session.window) return null
   if (setting === 'external') return 'external'
   if (setting === 'ssh') return 'ssh'
-  const own = serverTmux !== undefined && session.window.session === serverTmux
+  const own = ownTmux(session.window, serverTmux)
   // A window the app can't show: a terminal, where the terminal button opens it.
   return own ? 'window' : terminal === 'external' ? 'external' : 'ssh'
 }
@@ -290,7 +298,7 @@ function SessionRow({
   const busy = action.busy !== null
   // Running in a tmux the server didn't open (started by hand): the server
   // won't show or type into it, only ssh can reach it.
-  const ownWindow = session.window && serverTmux !== undefined && session.window.session === serverTmux
+  const ownWindow = ownTmux(session.window, serverTmux)
   const foreignWindow = session.window && serverTmux !== undefined && !ownWindow
 
   const menu = useContextMenu()

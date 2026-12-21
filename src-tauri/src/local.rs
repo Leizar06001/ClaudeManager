@@ -55,22 +55,51 @@ fn answers(port: u16) -> bool {
     TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(300)).is_ok()
 }
 
-/// Open a console that installs the server here, for this user, on
-/// 127.0.0.1 only: on `port` when it has one already, else the first free
-/// one from 7443 that no WSL machine uses (`taken`). It asks for sudo, once,
-/// for tmux and for the service to run when nobody is logged in.
+/// Pure: the port in the server's `config.toml` (`listen = "127.0.0.1:7443"`).
+fn configured_port(config: &str) -> Option<u16> {
+    config.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("listen")?.trim_start().strip_prefix('=')?.trim().trim_matches('"');
+        value.rsplit_once(':')?.1.parse().ok()
+    })
+}
+
+/// The server installed here, and the port it listens on, if its
+/// configuration says.
+fn installed() -> Option<Option<u16>> {
+    server_bin()?;
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .map(|dir| dir.join("remote-control-conductor-server/config.toml"));
+    Some(config.and_then(|file| std::fs::read_to_string(file).ok()).as_deref().and_then(configured_port))
+}
+
+/// Pure: what the install script is told. A server already here keeps its
+/// network mode (the script offers it again) and its port: another app may
+/// reach it (Tailscale, a tunnel). A new one listens on 127.0.0.1 only.
+fn install_env(installed: Option<Option<u16>>, free: impl FnOnce() -> Option<u16>) -> AppResult<String> {
+    Ok(match installed {
+        Some(Some(port)) => format!("CM_USER=- CM_LOCAL=1 CM_PORT={port}"),
+        Some(None) => "CM_USER=- CM_LOCAL=1".to_owned(),
+        None => {
+            let port = free().ok_or_else(|| AppError::Validation("no free port from 7443 to 7542".into()))?;
+            format!("CM_NETWORK=ssh CM_USER=- CM_LOCAL=1 CM_PORT={port}")
+        }
+    })
+}
+
+/// Open a console that installs the server here, for this user: a new one on
+/// 127.0.0.1 only, on `port` when this PC is paired already, else the first
+/// free one from 7443 that no WSL machine uses (`taken`); one already here
+/// as it is. It asks for sudo, once, for tmux and for the service to run
+/// when nobody is logged in.
 pub fn install(port: Option<u16>, taken: &[u16]) -> AppResult<()> {
     if !cfg!(target_os = "linux") {
         return Err(AppError::Validation("Le serveur s'installe sur Linux seulement.".into()));
     }
-    let port = match port {
-        Some(port) => port,
-        None => (7443..7543)
-            .find(|port| !taken.contains(port) && !answers(*port))
-            .ok_or_else(|| AppError::Validation("no free port from 7443 to 7542".into()))?,
-    };
+    let env = install_env(installed(), || port.or_else(|| (7443..7543).find(|port| !taken.contains(port) && !answers(*port))))?;
     let script = format!(
-        "curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/install-linux.sh | CM_NETWORK=ssh CM_USER=- CM_LOCAL=1 CM_PORT={port} bash; echo; echo 'Entrée pour fermer'; read -r _"
+        "curl -fsSL https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/install-linux.sh | {env} bash; echo; echo 'Entrée pour fermer'; read -r _"
     );
     crate::ssh::open_console_running("bash", &["-lc".to_owned(), script])
 }
@@ -126,6 +155,21 @@ pub fn command(remote: &str) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_port_the_server_listens_on() {
+        assert_eq!(configured_port("include_default = true\nlisten = \"127.0.0.1:7444\"\n"), Some(7444));
+        assert_eq!(configured_port("listen=\"0.0.0.0:7443\""), Some(7443));
+        assert_eq!(configured_port("allow_from = [\"10.0.0.0/8\"]\n"), None);
+    }
+
+    #[test]
+    fn keeps_a_server_already_here_as_it_is() {
+        let never = || -> Option<u16> { panic!("no new port for a server already here") };
+        assert_eq!(install_env(Some(Some(7443)), never).unwrap(), "CM_USER=- CM_LOCAL=1 CM_PORT=7443");
+        assert_eq!(install_env(Some(None), never).unwrap(), "CM_USER=- CM_LOCAL=1");
+        assert_eq!(install_env(None, || Some(7445)).unwrap(), "CM_NETWORK=ssh CM_USER=- CM_LOCAL=1 CM_PORT=7445");
+    }
 
     #[test]
     fn runs_tmux_windows_and_shells_through_sh() {

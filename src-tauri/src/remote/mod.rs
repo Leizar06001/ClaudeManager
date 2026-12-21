@@ -1102,8 +1102,14 @@ const VIEW: &str = "-cmv";
 /// select-window -t @<n>`, the command that shows that window in a terminal
 /// of its own. Two clients of one tmux session share its current window: two
 /// tabs on two windows would both show the one picked last. So each terminal
-/// gets its own session, grouped with the server's (the same windows), gone
-/// when it closes. `suffix` (plain) tells the views apart.
+/// gets a session of its own holding that window only (linked: still the
+/// server's too), gone when the terminal closes, and gone when the window
+/// closes (its Claude session stopped or restarted): the terminal ends
+/// rather than show another window, as a session grouped with the server's
+/// did. `sleep 3` holds the session's first window until the session's
+/// window comes; when that one is already gone (tmux then skips the rest),
+/// it ends the view on its own, rather than leave it blank. `suffix`
+/// (plain) tells the views apart.
 fn attach_view(attach: &str, suffix: &str) -> Option<String> {
     fn plain(word: &str) -> bool {
         !word.is_empty()
@@ -1128,8 +1134,9 @@ fn attach_view(attach: &str, suffix: &str) -> Option<String> {
     // The server may name one of the views (they share its windows): back
     // to its own session.
     let session = session.rsplit_once(VIEW).map_or(*session, |(base, _)| base);
+    let view = format!("{session}{VIEW}{suffix}");
     Some(format!(
-        "{tmux} new-session -t {session} -s {session}{VIEW}{suffix} \\; set-option destroy-unattached on \\; select-window -t {window}"
+        "{tmux} new-session -s {view} -n cmv-wait sleep\\ 3 \\; link-window -s {window} -t {view} \\; kill-window -t {view}:cmv-wait \\; set-option destroy-unattached on"
     ))
 }
 
@@ -1160,11 +1167,11 @@ mod tests {
     fn each_terminal_gets_its_own_view_of_the_window() {
         assert_eq!(
             super::attach_view("tmux -L aip attach -t conductor \\; select-window -t @12", "ab12cd34").as_deref(),
-            Some("tmux -L aip new-session -t conductor -s conductor-cmvab12cd34 \\; set-option destroy-unattached on \\; select-window -t @12")
+            Some("tmux -L aip new-session -s conductor-cmvab12cd34 -n cmv-wait sleep\\ 3 \\; link-window -s @12 -t conductor-cmvab12cd34 \\; kill-window -t conductor-cmvab12cd34:cmv-wait \\; set-option destroy-unattached on")
         );
         assert_eq!(
             super::attach_view("tmux attach -t c \\; select-window -t @1", "x").as_deref(),
-            Some("tmux new-session -t c -s c-cmvx \\; set-option destroy-unattached on \\; select-window -t @1")
+            Some("tmux new-session -s c-cmvx -n cmv-wait sleep\\ 3 \\; link-window -s @1 -t c-cmvx \\; kill-window -t c-cmvx:cmv-wait \\; set-option destroy-unattached on")
         );
     }
 
@@ -1172,7 +1179,7 @@ mod tests {
     fn a_view_leads_back_to_the_server_session() {
         assert_eq!(
             super::attach_view("tmux attach -t conductor-cmv1234 \\; select-window -t @7", "y").as_deref(),
-            Some("tmux new-session -t conductor -s conductor-cmvy \\; set-option destroy-unattached on \\; select-window -t @7")
+            Some("tmux new-session -s conductor-cmvy -n cmv-wait sleep\\ 3 \\; link-window -s @7 -t conductor-cmvy \\; kill-window -t conductor-cmvy:cmv-wait \\; set-option destroy-unattached on")
         );
     }
 

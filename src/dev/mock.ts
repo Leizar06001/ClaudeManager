@@ -4,7 +4,7 @@
 import { emit } from '@tauri-apps/api/event'
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 
-import type { RcServer, RemoteAccount, RemoteHost, RemoteSession, WindowScreen } from '../api'
+import type { LaunchResult, RcServer, RemoteAccount, RemoteHost, RemoteSession, WindowScreen } from '../api'
 import { mockFiles } from './mockFiles'
 
 const now = Date.now()
@@ -51,6 +51,7 @@ const hosts: RemoteHost[] = [
 
 const wslInstalled = new Set<string>(['Ubuntu-22.04'])
 let localInstalled = false
+let nextWindow = 40
 
 /** The demo's terminals: a prompt that echoes, Claude's screen for a tmux window. */
 let nextTerm = 1
@@ -368,6 +369,21 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return accounts[args.hostId as string] ?? []
     case 'sessions_list':
       return sessions[key] ?? []
+    case 'session_restart': {
+      // As the server does: the session's window closed, a new one opened (another id).
+      const restarted = (sessions[key] ?? []).find((each) => each.id === args.sessionId)
+      if (!restarted?.window) throw { kind: 'Remote', code: 'not_running', message: 'That session is not running.' }
+      restarted.window = { ...restarted.window, windowId: `@${nextWindow++}` }
+      const result: LaunchResult = {
+        window: restarted.window,
+        alreadyRunning: false,
+        sessionId: restarted.id,
+        remoteControlName: null,
+        attention: null,
+        attachCommand: `tmux attach -t ${restarted.window.session} \\; select-window -t ${restarted.window.windowId}`,
+      }
+      return result
+    }
     case 'rc_servers_list':
       return rcServers[key] ?? []
     case 'archived_list':

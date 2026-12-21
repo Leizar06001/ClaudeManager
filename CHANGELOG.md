@@ -8,6 +8,13 @@ reprise telle quelle sur la page de sa release.
 **Amélioré**
 - Une session peut se lancer dans n'importe quel dossier de la machine, plus seulement sous le dossier personnel : le sélecteur remonte jusqu'à `/`. Il faut le serveur 0.11.0-cm.6 (badge « màj serveur » sur les machines plus anciennes).
 
+**Corrigé**
+- Terminaux : après « Redémarrer » ou « Tout redémarrer », les terminaux des sessions montraient la fenêtre d'une autre session, souvent la même partout. Chaque terminal ne contient plus que la fenêtre de sa session : quand elle se ferme, il se termine, puis se rouvre tout seul sur la nouvelle fenêtre. De même quand une session arrêtée est relancée.
+- Arrêter une session ou un serveur Remote Control dont le terminal est ouvert : le terminal se termine, au lieu de montrer une autre fenêtre.
+- Sessions : une session lancée par l'app pouvait être marquée « lancée à la main », et un clic ouvrait un terminal au lieu de sa fenêtre.
+- Terminal d'une session WSL dont la distribution est arrêtée : le bouton « Démarrer » est revenu.
+- Ce PC : « Réinstaller » garde le port et le mode réseau du serveur déjà installé, au lieu de le déplacer (ce qui coupait l'accès par tunnel SSH).
+
 ## v0.5.4
 
 **Corrigé**

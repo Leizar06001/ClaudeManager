@@ -7,7 +7,7 @@ import { markSeen, shownActivity, useActivityVersion } from '../activity'
 import { useRefreshInterval, useSettings } from '../settings'
 import { useContextMenu } from './ContextMenu'
 import { IconButton } from './IconButton'
-import { clickAction, clickTitle, isRowClick, SessionManageButtons, sessionTitle } from './SessionsPanel'
+import { clickAction, clickTitle, isRowClick, ownTmux, SessionManageButtons, sessionTitle } from './SessionsPanel'
 import { ActivityBadge } from './ActivityBadge'
 import { Badge, ErrorText, shortPath, timeAgo, useAction } from './ui'
 import { WindowDialog } from './WindowDialog'
@@ -148,7 +148,7 @@ export function Overview({
             <tbody>
               {group.map(({ host, account, session, serverTmux }) => {
                 const title = sessionTitle(session)
-                const own = session.window && serverTmux !== undefined && session.window.session === serverTmux
+                const own = ownTmux(session.window, serverTmux)
                 const showWindow = () => {
                   markSeen(host.id, session.id)
                   return session.window && setShown({ host, account: account.name, window: session.window, title })
