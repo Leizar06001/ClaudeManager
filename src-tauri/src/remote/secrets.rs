@@ -1,6 +1,10 @@
 //! Where a remote host's token is kept: the OS credential store (Windows
-//! Credential Manager, macOS Keychain, Linux kernel keyring), service
-//! `claude-manager.remote-host`, account = the host's id.
+//! Credential Manager, macOS Keychain, Linux Secret Service: GNOME Keyring or
+//! KWallet), service `claude-manager.remote-host`, account = the host's id.
+//!
+//! Linux: up to 0.5.3 the tokens went to the kernel keyring, which a reboot
+//! empties. One still there is moved to the Secret Service when read; the
+//! kernel keyring is only used when there's no Secret Service at all.
 //!
 //! Inspired by remote-control-conductor (MIT, see THIRD_PARTY_NOTICES.md),
 //! which goes through `/usr/bin/security` on macOS.
@@ -58,8 +62,18 @@ impl SecretStore for OsStore {
         let entry = keyring::Entry::new(SERVICE, host_id).map_err(store_error)?;
         let token = match entry.get_password() {
             Ok(token) if !token.is_empty() => token,
-            Ok(_) | Err(keyring::Error::NoEntry) => return Ok(None),
-            Err(error) => return Err(store_error(error)),
+            Ok(_) | Err(keyring::Error::NoEntry) => match kernel_get(host_id) {
+                // Kept there by an older version: moved to the store that lasts.
+                Some(token) => {
+                    if entry.set_password(&token).is_ok() {
+                        kernel_delete(host_id);
+                    }
+                    token
+                }
+                None => return Ok(None),
+            },
+            // No Secret Service: the kernel keyring, if it has it.
+            Err(error) => kernel_get(host_id).ok_or_else(|| store_error(error))?,
         };
         if let Ok(mut cache) = self.cache.lock() {
             cache.insert(host_id.to_owned(), token.clone());
@@ -68,9 +82,12 @@ impl SecretStore for OsStore {
     }
 
     fn set(&self, host_id: &str, token: &str) -> AppResult<()> {
-        keyring::Entry::new(SERVICE, host_id)
-            .and_then(|entry| entry.set_password(token))
-            .map_err(store_error)?;
+        if let Err(error) = keyring::Entry::new(SERVICE, host_id).and_then(|entry| entry.set_password(token)) {
+            // No Secret Service: the kernel keyring, until the next reboot, is better than nothing.
+            if !kernel_set(host_id, token) {
+                return Err(store_error(error));
+            }
+        }
         if let Ok(mut cache) = self.cache.lock() {
             cache.insert(host_id.to_owned(), token.to_owned());
         }
@@ -81,6 +98,7 @@ impl SecretStore for OsStore {
         if let Ok(mut cache) = self.cache.lock() {
             cache.remove(host_id);
         }
+        kernel_delete(host_id);
         match keyring::Entry::new(SERVICE, host_id).and_then(|entry| entry.delete_credential()) {
             // Missing is fine: the goal is that it isn't there.
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -88,6 +106,43 @@ impl SecretStore for OsStore {
         }
     }
 }
+
+/// The token in the Linux kernel keyring (where 0.5.3 and before kept it).
+#[cfg(target_os = "linux")]
+fn kernel_entry(host_id: &str) -> Option<keyring::Entry> {
+    let credential = keyring::keyutils::KeyutilsCredential::new_with_target(None, SERVICE, host_id).ok()?;
+    Some(keyring::Entry::new_with_credential(Box::new(credential)))
+}
+
+#[cfg(target_os = "linux")]
+fn kernel_get(host_id: &str) -> Option<String> {
+    kernel_entry(host_id)?.get_password().ok().filter(|token| !token.is_empty())
+}
+
+#[cfg(target_os = "linux")]
+fn kernel_set(host_id: &str, token: &str) -> bool {
+    kernel_entry(host_id).is_some_and(|entry| entry.set_password(token).is_ok())
+}
+
+#[cfg(target_os = "linux")]
+fn kernel_delete(host_id: &str) {
+    if let Some(entry) = kernel_entry(host_id) {
+        let _ = entry.delete_credential();
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn kernel_get(_: &str) -> Option<String> {
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+fn kernel_set(_: &str, _: &str) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+fn kernel_delete(_: &str) {}
 
 #[derive(Default)]
 pub struct MemoryStore(Mutex<HashMap<String, String>>);
@@ -109,5 +164,27 @@ impl SecretStore for MemoryStore {
             map.remove(host_id);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Against this computer's real store (`--ignored`): a token kept by an
+    /// older version in the kernel keyring moves to the Secret Service.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn moves_old_tokens_to_the_secret_service() {
+        let id = format!("cm-test-{}", std::process::id());
+        assert!(kernel_set(&id, "old-token"));
+        let store = OsStore::default();
+        assert_eq!(store.get(&id).unwrap().as_deref(), Some("old-token"));
+        assert_eq!(kernel_get(&id), None);
+        // Read again from the Secret Service itself, not the cache.
+        assert_eq!(OsStore::default().get(&id).unwrap().as_deref(), Some("old-token"));
+        store.delete(&id).unwrap();
+        assert_eq!(OsStore::default().get(&id).unwrap(), None);
     }
 }

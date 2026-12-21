@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { useQueryClient } from '@tanstack/react-query'
 
-import { api, errorMessage, isWslStopped, type RemoteSession, type TermRun } from '../api'
+import { api, errorMessage, isWslStopped, tmuxAttach, type RemoteSession, type TermRun } from '../api'
 import { color256 } from '../ansi'
 import { pieces } from '../terminal/cells'
 import { keyBytes, pasteBytes, wheelBytes } from '../terminal/keys'
@@ -141,8 +141,32 @@ export function TerminalPane({
     }
     // A tab put back at start hasn't listened yet.
     listenOnce()
-    api
-      .terminalOpen(info.hostId, info.attach, size.columns, size.rows, theme, !info.restored)
+    const { hostId, account, sessionId } = info
+    /**
+     * A session's window, as its server says now: tmux numbers its windows again when it starts again (the
+     * machine restarted), and the number kept could be another session's, or none (tmux then shows its first).
+     */
+    const attach = async (): Promise<string | null> => {
+      if (!sessionId || !account) return info.attach
+      let list: RemoteSession[]
+      try {
+        list = await queryClient.fetchQuery({
+          queryKey: ['sessions', hostId, account],
+          queryFn: () => api.sessionsList({ hostId, account }),
+          staleTime: 0,
+        })
+      } catch (error) {
+        throw new Error(`Impossible de retrouver la fenêtre de la session : ${errorMessage(error)}`)
+      }
+      const session = list.find((each) => each.id === sessionId)
+      if (!session) throw new Error('Cette session n’existe plus.')
+      if (!session.window) throw new Error('Cette session ne tourne pas : relance-la, puis « Réessayer ».')
+      const current = tmuxAttach(session.window)
+      if (current !== info.attach) updatePane(info.id, { attach: current })
+      return current
+    }
+    attach()
+      .then((command) => api.terminalOpen(hostId, command, size.columns, size.rows, theme, !info.restored))
       .then((termId) => updatePane(info.id, { termId }))
       .catch((error: unknown) => updatePane(info.id, { error: errorMessage(error), wslStopped: isWslStopped(error) }))
       .finally(() => opening.delete(info.id))
@@ -323,7 +347,12 @@ export function TerminalPane({
             </button>
           </p>
         ) : (
-          <p className="term-note error">{info.error}</p>
+          <p className="term-note error">
+            {info.error}{' '}
+            <button type="button" onClick={() => updatePane(info.id, { error: null })}>
+              Réessayer
+            </button>
+          </p>
         ))}
       {!info.error && !frame && <p className="term-note muted">Connexion…</p>}
       {frame && (

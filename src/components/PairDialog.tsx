@@ -69,6 +69,14 @@ export function PairDialog({
     if (host) onPaired(host)
   }
 
+  /** A machine ssh gets into: its server makes the code there, nothing to copy. */
+  const repairSsh = repair && !repair.local && !repair.wslDistro ? (repair.sshHost ?? repair.hostname) : null
+  async function codeOverSsh() {
+    if (!repair || !repairSsh) return
+    const fetched = await action.run('ssh', () => api.pairingCodeOverSsh(repair.sshUser, repairSsh))
+    if (fetched) await check(fetched)
+  }
+
   if (repair)
     return (
       <Modal title={`Appairer à nouveau : ${repair.label}`} onClose={onClose}>
@@ -84,10 +92,21 @@ export function PairDialog({
             <span className="small muted">le code est demandé au serveur directement, sans rien recopier.</span>
           </p>
         ) : (
-          <p className="small">
-            Sur la machine, relance la commande d’installation (elle ne refait que ce qui manque) ou{' '}
-            <code>remote-control-conductor-server pair</code>, et colle le code qu’elle affiche :
-          </p>
+          <>
+            <p>
+              <button type="button" className="primary" onClick={codeOverSsh} disabled={action.busy !== null}>
+                {action.busy === 'ssh' ? 'Connexion…' : 'Obtenir le code par SSH'}
+              </button>{' '}
+              <span className="small muted">
+                {repair.sshUser ? `${repair.sshUser}@` : ''}
+                {repairSsh} : le serveur fait le code, il s’affiche ci-dessous.
+              </span>
+            </p>
+            <p className="small">
+              Sinon, sur la machine, relance la commande d’installation (elle ne refait que ce qui manque) ou{' '}
+              <code>remote-control-conductor-server pair</code>, et colle le code qu’elle affiche :
+            </p>
+          </>
         )}
         <label className="field">
           {repair.local || repair.wslDistro ? 'Ou colle un code d’appairage' : 'Code d’appairage'}

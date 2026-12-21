@@ -33,7 +33,9 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # Le fork de Claude Manager (voir scripts/install-linux.sh), qui suit l'original.
 conductor-core = { git = "https://github.com/Leizar06001/remote-control-cli-servers", tag = "v0.11.0-cm.4", features = ["tls"] }
 # Le token de chaque machine : Gestionnaire d'identifiants sous Windows.
-keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
+# Linux: the Secret Service (GNOME Keyring, KWallet), which survives a reboot; the kernel keyring
+# (linux-native) is only read for tokens kept there by 0.5.3 and before, and when there's no Secret Service.
+keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native", "sync-secret-service", "crypto-rust"] }
 
 # Mises à jour depuis les releases GitHub, puis redémarrage.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
