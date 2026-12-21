@@ -3,6 +3,15 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.4
+
+**Corrigé**
+- Linux : les machines n'étaient plus joignables après un redémarrage du PC (« The token … is missing »). Les tokens étaient gardés dans le trousseau du noyau, vidé à chaque redémarrage ; ils vont maintenant dans le trousseau de ta session (GNOME Keyring, KWallet). Les machines dont le token est déjà perdu : « Appairer à nouveau » sur leur page, une seule fois.
+- Terminaux : après un redémarrage de la machine, un onglet remis en place pouvait montrer une autre session que la sienne (tmux renumérote ses fenêtres). L'app redemande au serveur la fenêtre de la session à chaque ouverture ; sans réponse, un message et « Réessayer ».
+
+**Nouveau**
+- « Appairer à nouveau » : « Obtenir le code par SSH » pour une machine joignable en SSH, sans rien recopier.
+
 ## v0.5.3
 
 **Nouveau**
