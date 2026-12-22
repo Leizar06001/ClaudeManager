@@ -871,7 +871,8 @@ pub async fn claude_settings_get(host_id: String) -> AppResult<serde_json::Value
 
 /// Sets the model and the effort new sessions start with, for `accounts`
 /// (every account of the host when `None`). `None` for a value: Claude
-/// Code's default.
+/// Code's default. `every_model`: the effort for every model
+/// (`effortLevel`); `effort_models` only for servers before 0.11.0-cm.7.
 #[tauri::command]
 pub async fn claude_settings_set(
     host_id: String,
@@ -879,9 +880,16 @@ pub async fn claude_settings_set(
     model: Option<String>,
     effort: Option<String>,
     effort_models: Vec<String>,
+    every_model: bool,
 ) -> AppResult<serde_json::Value> {
     let list = list()?;
-    let change = serde_json::json!({ "accounts": accounts, "model": model, "effort": effort, "effortModels": effort_models });
+    let change = serde_json::json!({
+        "accounts": accounts,
+        "model": model,
+        "effort": effort,
+        "effortModels": effort_models,
+        "everyModel": every_model,
+    });
     match remote::set_claude_settings(&list, secrets::store(), &host_id, &change).await {
         Err(err) if remote::missing_route(&err) => {}
         done => return done,
@@ -893,7 +901,7 @@ pub async fn claude_settings_set(
             return Err(AppError::NotFound(format!("account {}", names.join(", "))));
         }
     }
-    let command = claude_config::set_command(model.as_deref(), effort.as_deref(), &effort_models, &dirs)?;
+    let command = claude_config::set_command(model.as_deref(), effort.as_deref(), &effort_models, every_model, &dirs)?;
     Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
 }
 

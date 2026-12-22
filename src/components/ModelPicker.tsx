@@ -2,7 +2,19 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { api, type ClaudeSettings, errorMessage, type RemoteHost } from '../api'
-import { currentEffort, EFFORTS, effortLabel, effortModels, isError, MODELS, modelLabel } from '../claudeModels'
+import {
+  currentEffort,
+  EFFORTS,
+  effortLabel,
+  isError,
+  knownEffortModels,
+  modelChange,
+  modelLabel,
+  modelOk,
+  MODELS,
+  OTHER_MODEL,
+} from '../claudeModels'
+import { askText, tell } from '../dialogs'
 import { ErrorText, useAction } from './ui'
 
 /** Each account's model and effort on the host (one ssh for all of them). */
@@ -15,7 +27,7 @@ export function useClaudeSettings(host: RemoteHost) {
   })
 }
 
-/** "Opus 5.5 · effort très élevé" */
+/** "Opus · dernière version · effort très élevé" */
 export function describeClaudeSettings(settings: ClaudeSettings | undefined): string {
   if (!settings) return '…'
   if (isError(settings)) return `illisible (${settings.error})`
@@ -23,19 +35,21 @@ export function describeClaudeSettings(settings: ClaudeSettings | undefined): st
   return `${modelLabel(settings.model)} · effort ${effort === null ? 'variable selon le modèle' : effortLabel(effort)}`
 }
 
-/** A select that also shows a value that isn't in the list (set by hand). */
+/** A select that also shows a value that isn't in the list (set by hand, or a model id). */
 function Choice({
   value,
   options,
   onChange,
   label,
+  named = (value) => value,
 }: {
   value: string
   options: { value: string; label: string }[]
   onChange: (value: string) => void
   label: string
+  named?: (value: string) => string
 }) {
-  const all = options.some((o) => o.value === value) ? options : [...options, { value, label: value }]
+  const all = options.some((o) => o.value === value) ? options : [...options, { value, label: named(value) }]
   return (
     <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
       {all.map((option) => (
@@ -60,9 +74,33 @@ export function ModelEffortFields({
 }) {
   return (
     <>
-      <Choice label="Modèle" value={model} options={MODELS} onChange={onModel} />
+      <ModelChoice value={model} onChange={onModel} />
       <Choice label="Effort" value={effort} options={EFFORTS} onChange={onEffort} />
     </>
+  )
+}
+
+/** The models, then « Autre modèle… », which asks for a model id (one version, pinned). */
+export function ModelChoice({ value, onChange }: { value: string; onChange: (model: string) => void }) {
+  async function choose(chosen: string) {
+    if (chosen !== OTHER_MODEL) return onChange(chosen)
+    const typed = (await askText(
+      'Le modèle, tel que Claude Code le prend : un identifiant (claude-opus-5-6, claude-fable-5-2[1m]) fixe une version.',
+      value,
+      'claude-opus-5-6',
+    ))?.trim()
+    if (!typed) return
+    if (!modelOk(typed)) return tell(`« ${typed} » n'est pas un nom de modèle : lettres, chiffres, . - _ [ ].`)
+    onChange(typed)
+  }
+  return (
+    <Choice
+      label="Modèle"
+      value={value}
+      options={[...MODELS, { value: OTHER_MODEL, label: 'Autre modèle…' }]}
+      onChange={choose}
+      named={modelLabel}
+    />
   )
 }
 
@@ -85,9 +123,7 @@ export function ModelPicker({ host, account }: { host: RemoteHost; account: stri
       api.claudeSettingsSet({
         hostId: host.id,
         accounts: [account],
-        model: editing.model || null,
-        effort: editing.effort || null,
-        effortModels: effortModels(editing.model),
+        ...modelChange(editing.model || null, editing.effort || null, knownEffortModels(query.data)),
       }),
     )
     if (saved) {
@@ -128,8 +164,9 @@ export function ModelPicker({ host, account }: { host: RemoteHost; account: stri
       )}
       {editing && (
         <div className="muted">
-          Écrit dans le settings.json du compte, comme /model et /effort. Les sessions en cours le prennent à leur
-          prochain redémarrage.
+          Écrit dans le settings.json du compte, comme /model et /effort. « Dernière version » suit les nouveaux
+          modèles dès que Claude Code les connaît ; l'effort vaut pour tous les modèles. Les sessions en cours le
+          prennent à leur prochain redémarrage.
         </div>
       )}
       <ErrorText error={action.error} />

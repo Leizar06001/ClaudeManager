@@ -145,7 +145,8 @@ export function PairDialog({
         <li>
           Sur la machine Linux, lance cette commande. Elle te demande comment l'app joindra la machine (Tailscale,
           réseau local ou SSH seulement) et si Claude doit tourner sous un utilisateur dédié, sans sudo. Elle installe
-          ensuite tmux, Claude Code et le serveur, puis affiche un code d'appairage :
+          ensuite tmux, Claude Code et le serveur, puis affiche un code d'appairage. Sur un compte sans sudo, elle
+          installe tout dans ce compte :
           <div className="row command">
             <code className="grow wrap">{INSTALL_COMMAND}</code>
             <button type="button" onClick={copyInstall}>

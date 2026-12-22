@@ -45,6 +45,8 @@ HOOK_MARK="/.claude-manager/hook.sh"
 APP_KEY=' claude-manager@[A-Za-z0-9._-]*[[:space:]]*$'
 SCRIPT_URL="https://raw.githubusercontent.com/Leizar06001/ClaudeManager/master/scripts/uninstall-linux.sh"
 DEPENDENCIES="user tailscale tmux claude accounts ssh-keys packages"
+# tmux installé sans sudo par install-linux.sh, sous le dossier personnel.
+TMUX_HOME=".local/share/claude-manager/tmux"
 
 # Tout est dans des fonctions, main appelé à la dernière ligne : un
 # téléchargement coupé en route n'exécute rien.
@@ -89,7 +91,7 @@ admin_stage() {
   fi
 
   # ---- Ce qu'il y a ----
-  PATHS=() HOOKED=() USER_RECORDS=() USER_KNOWN=0 CM_DIR="" CLAUDE="" CLAUDE_OTHER=""
+  PATHS=() HOOKED=() USER_RECORDS=() USER_KNOWN=0 CM_DIR="" CLAUDE="" CLAUDE_OTHER="" TMUX_IN_HOME=""
   ACCOUNTS="" ACCOUNTS_N=0 APP_KEYS=0 SESSIONS=""
   local found="" kind value extra
   [[ -z "$TARGET_HOME" ]] || found="$(run_stage inventory)"
@@ -103,6 +105,7 @@ admin_stage() {
       accounts) ACCOUNTS="$value" ACCOUNTS_N="$extra" ;;
       ssh-keys) APP_KEYS="$value" ;;
       tmux) SESSIONS="$value" ;;
+      tmux-home) TMUX_IN_HOME="$value" ;;
       records) USER_KNOWN=1 ;;
       record) USER_RECORDS+=("$value") ;;
     esac
@@ -150,6 +153,7 @@ admin_stage() {
       for thing in claude accounts ssh-keys; do
         if chosen "$thing"; then todo+="$thing "; fi
       done
+      if chosen tmux && [[ -n "$TMUX_IN_HOME" ]]; then todo+="tmux "; fi
     fi
     step "Le serveur ($TARGET)"
     run_stage user CM_DO="$todo" || warn "la partie de $TARGET s'est arrêtée en route (ci-dessus)."
@@ -166,7 +170,7 @@ admin_stage() {
   remove_firewall_rules
   chosen user || remove_linger
   reset_operator
-  if chosen tmux; then remove_package tmux tmux tmux; fi
+  if chosen tmux && [[ -z "$TMUX_IN_HOME" ]]; then remove_package tmux tmux tmux; fi
   if chosen packages; then
     local name
     for name in $(recorded_packages); do remove_package packages "pkg:$name" "$name"; done
@@ -218,6 +222,13 @@ user_stage() {
     fi
   fi
   if [[ "$todo" == *" ssh-keys "* ]]; then drop_app_keys; fi
+  if [[ "$todo" == *" tmux "* ]]; then
+    local launcher="$HOME/.local/bin/tmux"
+    # Le lanceur seulement s'il est le nôtre.
+    grep -qs "$TMUX_HOME" "$launcher" || launcher=""
+    discard tmux "$HOME/$TMUX_HOME" ${launcher:+"$launcher"}
+    rmdir "$HOME/.local/share/claude-manager" 2>/dev/null || true
+  fi
   unhook "$accounts"
   tidy_profile
   return 0
@@ -248,8 +259,10 @@ inventory() {
   fi
   keys="$(app_keys_count)"
   if [[ "$keys" -gt 0 ]]; then printf 'ssh-keys\t%s\n' "$keys"; fi
-  if command -v tmux >/dev/null; then
-    path="$(tmux ls -F '#S' 2>/dev/null | paste -sd ' ' - || true)"
+  if [[ -x "$HOME/$TMUX_HOME/tmux" ]]; then printf 'tmux-home\t%s\n' "$HOME/$TMUX_HOME"; fi
+  path="$(PATH="$HOME/.local/bin:$PATH" command -v tmux || true)"
+  if [[ -n "$path" ]]; then
+    path="$(PATH="$HOME/.local/bin:$PATH" tmux ls -F '#S' 2>/dev/null | paste -sd ' ' - || true)"
     if [[ -n "$path" ]]; then printf 'tmux\t%s\n' "$path"; fi
   fi
   if [[ -f "$HOME/.claude-manager/installed" ]]; then
@@ -639,7 +652,7 @@ run_stage() {
     )
   else
     # Ce script-ci (ses fonctions), pas un nouveau téléchargement.
-    { declare -p SERVER UNIT LEGACY HOOK_MARK APP_KEY; declare -f; echo main; } |
+    { declare -p SERVER UNIT LEGACY HOOK_MARK APP_KEY TMUX_HOME; declare -f; echo main; } |
       as_user "$TARGET" "$TARGET_HOME" CM_STAGE="$stage" CM_DRY_RUN="${CM_DRY_RUN:-}" "$@"
   fi
 }
@@ -761,7 +774,7 @@ decide_dependencies() {
       ${others:+"! Un autre serveur Claude Manager est ici ($others)."}
   fi
 
-  if command -v tmux >/dev/null; then
+  if [[ -n "$TMUX_IN_HOME" || "$(command -v tmux)" ]]; then
     other_tmux="$(ps -eo user=,comm= 2>/dev/null | awk -v me="$TARGET" '$2 ~ /^tmux/ && $1 != me { print $1 }' | sort -u | paste -sd ' ' - || true)"
     local whose=()
     [[ -z "$SESSIONS" ]] || whose+=("de $TARGET : $SESSIONS")
@@ -769,10 +782,16 @@ decide_dependencies() {
     if [[ ${#whose[@]} -gt 0 ]]; then
       tmux_note="! Des sessions tmux tournent ($(IFS=';'; echo "${whose[*]}" | sed 's/;/ ; /')) : elles continuent jusqu'à leur fin."
     fi
-    ask_dependency tmux "Retirer tmux ?" admin \
-      "tmux ($(origin tmux machine), $(tmux -V 2>/dev/null || echo tmux))" \
-      ${tmux_note:+"$tmux_note"} \
-      ${others:+"! Un autre serveur Claude Manager est ici ($others)."}
+    if [[ -n "$TMUX_IN_HOME" ]]; then
+      ask_dependency tmux "Retirer tmux ?" user \
+        "tmux (installé sans sudo par Claude Manager, ~${TMUX_IN_HOME#"$TARGET_HOME"})" \
+        ${tmux_note:+"$tmux_note"}
+    else
+      ask_dependency tmux "Retirer tmux ?" admin \
+        "tmux ($(origin tmux machine), $(tmux -V 2>/dev/null || echo tmux))" \
+        ${tmux_note:+"$tmux_note"} \
+        ${others:+"! Un autre serveur Claude Manager est ici ($others)."}
+    fi
   fi
 
   if ! chosen user; then

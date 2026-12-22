@@ -317,9 +317,9 @@ function claudeScreen(): WindowScreen {
 
 const windowsGone = new Set(['@0'])
 
-const claudeSettings: Record<string, { model: string | null; efforts: Record<string, string>; activity?: boolean }> = {
-  default: { model: 'claude-opus-5-5', efforts: { 'claude-opus-5-5': 'xhigh' }, activity: true },
-  work: { model: null, efforts: {}, activity: false },
+const claudeSettings: Record<string, { model: string | null; effort?: string | null; efforts: Record<string, string>; activity?: boolean }> = {
+  default: { model: 'claude-opus-5-5', effort: null, efforts: { 'claude-opus-5-5': 'xhigh' }, activity: true },
+  work: { model: 'opus', effort: 'high', efforts: {}, activity: false },
 }
 
 let stateLooks = 0
@@ -709,12 +709,14 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
     case 'claude_settings_set': {
       const names = (args.accounts as string[] | null) ?? Object.keys(claudeSettings)
       for (const name of names) {
-        const efforts = { ...claudeSettings[name].efforts }
-        for (const id of args.effortModels as string[]) {
+        const every = args.everyModel === true
+        const efforts = every ? {} : { ...claudeSettings[name].efforts }
+        for (const id of every ? [] : (args.effortModels as string[])) {
           if (args.effort) efforts[id] = args.effort as string
           else delete efforts[id]
         }
-        claudeSettings[name] = { ...claudeSettings[name], model: (args.model as string | null) ?? null, efforts }
+        const effort = every ? ((args.effort as string | null) ?? null) : (claudeSettings[name].effort ?? null)
+        claudeSettings[name] = { ...claudeSettings[name], model: (args.model as string | null) ?? null, effort, efforts }
       }
       return Object.fromEntries(names.map((name) => [name, claudeSettings[name]]))
     }

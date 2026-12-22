@@ -18,6 +18,11 @@
 # Relancer le script ne refait que ce qui manque, garde le mode réseau déjà
 # choisi (proposé par défaut), et donne un nouveau code.
 #
+# Sans sudo (un compte qui n'administre pas la machine), la même commande
+# installe tout dans le compte : tmux compris, s'il manque (le paquet de la
+# distribution, déballé dans ~/.local), pour un serveur joint par SSH ou par
+# le réseau local. Rien ne change sur la machine.
+#
 # Ce qu'il installe lui-même est noté, pour scripts/uninstall-linux.sh : une
 # clé par ligne dans /var/lib/claude-manager/installed (la machine) et
 # ~/.claude-manager/installed (l'utilisateur). Ce qui était déjà là n'y est pas.
@@ -26,11 +31,12 @@
 #   CM_NETWORK=tailscale|lan|ssh     le mode réseau, sans le demander
 #   CM_USER=<nom>                    installer pour cet utilisateur (créé sans sudo s'il manque) ;
 #                                    CM_USER=- : l'utilisateur qui lance le script, sans le demander
-#   CM_SERVER_VERSION=v0.11.0-cm.6   version du serveur (celle que l'app connaît)
+#   CM_SERVER_VERSION=v0.11.0-cm.7   version du serveur (celle que l'app connaît)
 #   CM_NO_TAILSCALE=1                ancien nom de CM_NETWORK=lan
 #   CM_WSL=1                         lancé par l'app dans une distribution WSL de ce PC
 #   CM_LOCAL=1                       lancé par l'app sur le PC où elle tourne
 #   CM_PORT=7443                     le port du serveur (en WSL, un par distribution)
+#   CM_ROOTLESS=1                    sans sudo même s'il est là : tout dans le compte
 
 # Le port du serveur.
 CM_PORT="${CM_PORT:-7443}"
@@ -50,11 +56,16 @@ main() {
 
 # ---- Ce qui demande sudo, sous l'utilisateur qui lance le script ----
 admin_stage() {
-  SUDO=""
+  SUDO="" ROOTLESS=""
   if [[ "$(id -u)" -ne 0 ]]; then
-    command -v sudo >/dev/null || fail "sudo est nécessaire pour installer les paquets."
-    SUDO="sudo"
-    say "Ton mot de passe peut être demandé (sudo)."
+    if [[ "${CM_ROOTLESS:-}" != "1" ]] && sudo_usable; then
+      SUDO="sudo"
+      say "Ton mot de passe peut être demandé (sudo)."
+    else
+      ROOTLESS=1
+      step "Sans sudo"
+      say "Tout s'installe dans ton compte ($(id -un)) : rien ne change sur la machine."
+    fi
   fi
 
   # ---- Les questions ----
@@ -76,10 +87,17 @@ admin_stage() {
   step "tmux"
   record_machine
   if ! command -v curl >/dev/null; then
+    [[ -z "$ROOTLESS" ]] || fail "curl manque, et l'installer demande sudo."
     pkg_install curl
     record_machine pkg:curl
   fi
-  if ! tmux_ok; then
+  if [[ -n "$ROOTLESS" ]]; then
+    # Le tmux d'une installation précédente sans sudo.
+    export PATH="$HOME/.local/bin:$PATH"
+    if ! tmux_ok; then
+      tmux_in_home || fail "tmux $(tmux -V 2>/dev/null || echo manque) : il faut tmux 3.0 ou plus récent, et il n'a pas pu s'installer sans sudo. Demande à un administrateur d'installer tmux, puis relance la même commande."
+    fi
+  elif ! tmux_ok; then
     local had_tmux=""
     command -v tmux >/dev/null && had_tmux=1
     pkg_install tmux
@@ -117,12 +135,16 @@ admin_stage() {
       ok "Tailscale $(tailscale ip -4 2>/dev/null | head -1)"
       # L'app pourra régler Tailscale (son SSH, par exemple) sans sudo.
       local operator
-      operator="$($SUDO tailscale debug prefs 2>/dev/null | sed -n 's/.*"OperatorUser": *"\([^"]*\)".*/\1/p' || true)"
-      if $SUDO tailscale set --operator="$user" >/dev/null 2>&1; then
-        [[ "$operator" == "$user" ]] || record_machine "operator:$user"
-        ok "$user peut régler Tailscale (opérateur)"
+      if [[ -n "$ROOTLESS" ]]; then
+        say "Sans sudo, $user ne devient pas opérateur de Tailscale : l'app ne pourra pas le régler."
       else
-        warn "impossible de faire de $user l'opérateur de Tailscale (version trop ancienne ?)."
+        operator="$($SUDO tailscale debug prefs 2>/dev/null | sed -n 's/.*"OperatorUser": *"\([^"]*\)".*/\1/p' || true)"
+        if $SUDO tailscale set --operator="$user" >/dev/null 2>&1; then
+          [[ "$operator" == "$user" ]] || record_machine "operator:$user"
+          ok "$user peut régler Tailscale (opérateur)"
+        else
+          warn "impossible de faire de $user l'opérateur de Tailscale (version trop ancienne ?)."
+        fi
       fi
       ;;
     lan)
@@ -134,13 +156,25 @@ admin_stage() {
       ;;
     ssh)
       ok "aucun port ouvert : le serveur n'écoute que sur la machine elle-même"
+      if [[ -z "${CM_LOCAL:-}${CM_WSL:-}" ]] && ! sshd_running; then
+        warn "sshd ne tourne pas ici : l'app ne pourra pas joindre la machine. Démarre-le (sur Fedora : sudo systemctl enable --now sshd)."
+      fi
       ;;
   esac
 
   if command -v loginctl >/dev/null; then
     if [[ "$(loginctl show-user "$user" -p Linger --value 2>/dev/null)" != "yes" ]]; then
-      $SUDO loginctl enable-linger "$user"
-      record_machine "linger:$user"
+      if [[ -z "$ROOTLESS" ]]; then
+        $SUDO loginctl enable-linger "$user"
+        record_machine "linger:$user"
+      elif loginctl --no-ask-password enable-linger 2>/dev/null; then
+        ok "le serveur tournera même quand tu n'es pas connecté (linger)"
+      else
+        warn "le serveur s'arrêtera quand tu fermeras ta dernière session : le garder demande le « linger »."
+        say "Depuis la console de la machine (pas en SSH) : loginctl enable-linger"
+        say "Ou un administrateur : sudo loginctl enable-linger $user"
+        say "Puis relance la même commande."
+      fi
     fi
   fi
 
@@ -159,7 +193,7 @@ user_stage() {
   cd "$HOME"
   local network="${CM_NETWORK:-tailscale}"
   local server_version="${CM_SERVER_VERSION:-}"
-  server_version="${server_version:-v0.11.0-cm.6}"
+  server_version="${server_version:-v0.11.0-cm.7}"
   # Le fork de Claude Manager (github.com/marcusadolfsson/remote-control-cli-servers
   # et ce que l'app y ajoute).
   local server_repo="https://github.com/Leizar06001/remote-control-cli-servers"
@@ -308,6 +342,13 @@ ask() {
 choose_user() {
   local me
   me="$(id -un)"
+  # Sans sudo : pas d'autre utilisateur possible.
+  if [[ -n "${ROOTLESS:-}" ]]; then
+    [[ -z "${CM_USER:-}" || "$CM_USER" == "-" || "$CM_USER" == "$me" ]] ||
+      fail "CM_USER=$CM_USER : installer pour un autre utilisateur demande sudo. Lance la commande sous $CM_USER."
+    echo "$me"
+    return
+  fi
   if [[ "${CM_USER:-}" == "-" ]]; then
     echo "$me"
     return
@@ -357,23 +398,33 @@ valid_user() {
 choose_network() {
   local before="$1" chosen="${CM_NETWORK:-}"
   [[ -z "$chosen" && "${CM_NO_TAILSCALE:-}" == "1" ]] && chosen="lan"
+  # Sans sudo, Tailscale ne s'installe pas : seulement s'il marche déjà.
+  local tailscale=1
+  [[ -z "${ROOTLESS:-}" ]] || tailscale_ready || tailscale=""
   if [[ -n "$chosen" ]]; then
     case "$chosen" in
-      tailscale | lan | ssh) echo "$chosen" ;;
+      tailscale) [[ -n "$tailscale" ]] || fail "CM_NETWORK=tailscale : installer Tailscale demande sudo. CM_NETWORK=ssh ou lan." ;;
+      lan | ssh) ;;
       *) fail "CM_NETWORK=$chosen : tailscale, lan ou ssh." ;;
     esac
+    echo "$chosen"
     return
   fi
   local default="${before:-tailscale}"
+  [[ -n "$tailscale" || "$default" != tailscale ]] || default="ssh"
   local number=1
   [[ "$default" == "lan" ]] && number=2
   [[ "$default" == "ssh" ]] && number=3
   {
     echo
     echo "Comment Claude Manager joindra cette machine ?"
-    echo "  1) Tailscale (recommandé)"
-    echo "     Seuls les appareils de ton Tailnet, un réseau privé chiffré, peuvent"
-    echo "     joindre le serveur, de chez toi comme d'ailleurs. Tailscale est installé."
+    if [[ -n "$tailscale" ]]; then
+      echo "  1) Tailscale (recommandé)"
+      echo "     Seuls les appareils de ton Tailnet, un réseau privé chiffré, peuvent"
+      echo "     joindre le serveur, de chez toi comme d'ailleurs. Tailscale est installé."
+    else
+      echo "  1) Tailscale : indisponible, l'installer demande sudo."
+    fi
     echo "  2) Réseau local"
     echo "     Seuls les appareils de ton réseau local (ta box, ton bureau) peuvent le"
     echo "     joindre, rien depuis Internet. Rien à installer, mais l'app ne marche"
@@ -388,11 +439,11 @@ choose_network() {
   while :; do
     answer="$(ask "  Ton choix [$number] : ")"
     case "${answer:-$number}" in
-      1) echo tailscale && return ;;
+      1) [[ -z "$tailscale" ]] || { echo tailscale && return; } ;;
       2) echo lan && return ;;
       3) echo ssh && return ;;
     esac
-    echo "  1, 2 ou 3." >/dev/tty
+    if [[ -n "$tailscale" ]]; then echo "  1, 2 ou 3." >/dev/tty; else echo "  2 ou 3 (Tailscale demande sudo)." >/dev/tty; fi
   done
 }
 
@@ -487,6 +538,13 @@ set_network_config() {
 
 # Le pare-feu (ufw), s'il est actif : le port, pour le réseau local seulement.
 open_firewall() {
+  if [[ -n "${ROOTLESS:-}" ]]; then
+    if command -v ufw >/dev/null || command -v firewall-cmd >/dev/null; then
+      warn "sans sudo, le pare-feu n'est pas réglé : s'il bloque le port $CM_PORT, l'app ne joindra pas la machine."
+      say "Sur Fedora Server, un administrateur l'ouvre : sudo firewall-cmd --permanent --add-port=$CM_PORT/tcp && sudo firewall-cmd --reload"
+    fi
+    return 0
+  fi
   if command -v ufw >/dev/null && $SUDO ufw status 2>/dev/null | grep -q "Status: active"; then
     local net said
     while read -r net; do
@@ -540,6 +598,8 @@ as_user() {
 # Note la clé $1 pour la machine, sans doublon (sans clé : crée le fichier,
 # signe que ce qui n'y est pas était déjà là).
 record_machine() {
+  # Sans sudo, rien n'est installé sur la machine.
+  [[ -z "${ROOTLESS:-}" ]] || return 0
   local file="${CM_RECORD_DIR:-/var/lib/claude-manager}/installed"
   $SUDO mkdir -p "$(dirname "$file")"
   $SUDO touch "$file"
@@ -574,6 +634,86 @@ tmux_ok() {
   local major
   major="$(tmux -V | grep -oE '[0-9]+' | head -1)"
   [[ -n "$major" && "$major" -ge 3 ]]
+}
+
+# sudo est-il à ce compte ? Sans mot de passe, ou membre d'un groupe qui
+# l'a d'habitude (wheel, sudo, admin) : il demandera le mot de passe.
+sudo_usable() {
+  command -v sudo >/dev/null || return 1
+  sudo -n true 2>/dev/null && return 0
+  id -nG 2>/dev/null | tr ' ' '\n' | grep -qxE 'wheel|sudo|admin'
+}
+
+tailscale_ready() {
+  command -v tailscale >/dev/null && tailscale ip -4 >/dev/null 2>&1
+}
+
+# sshd tourne-t-il ? Oui quand on ne sait pas le dire.
+sshd_running() {
+  if command -v systemctl >/dev/null && [[ -d /run/systemd/system ]]; then
+    systemctl is-active --quiet sshd.service ssh.service sshd.socket ssh.socket 2>/dev/null
+  elif command -v pgrep >/dev/null; then
+    pgrep -x sshd >/dev/null
+  fi
+}
+
+# Où va tmux installé sans sudo (sous $HOME) : le programme et les
+# bibliothèques qui manquent à la machine ; ~/.local/bin/tmux le lance.
+TMUX_HOME=".local/share/claude-manager/tmux"
+
+# tmux sans sudo : le paquet de la distribution (dnf ou apt), et ceux des
+# bibliothèques qui manquent, déballés sous ~/$TMUX_HOME. Le service du
+# serveur a ~/.local/bin dans son PATH, comme l'app quand elle s'y connecte.
+tmux_in_home() {
+  local dir="$HOME/$TMUX_HOME" tmp package
+  tmp="$(mktemp -d)"
+  mkdir -p "$tmp/packages" "$tmp/root"
+  say "tmux s'installe dans ton compte (~/$TMUX_HOME)."
+  if command -v dnf >/dev/null; then
+    # --resolve : avec les dépendances qui manquent à la machine, sans plus.
+    (cd "$tmp/packages" && dnf download -q --resolve tmux >/dev/null 2>&1) || { rm -rf "$tmp"; return 1; }
+    for package in "$tmp/packages"/*.rpm; do
+      if command -v rpm2archive >/dev/null; then
+        rpm2archive - <"$package" | tar -xz -C "$tmp/root" || { rm -rf "$tmp"; return 1; }
+      else
+        rpm2cpio "$package" | (cd "$tmp/root" && cpio -idm --quiet) || { rm -rf "$tmp"; return 1; }
+      fi
+    done
+  elif command -v apt-get >/dev/null; then
+    # Les dépendances directes de tmux qui ne sont pas installées.
+    local wanted=(tmux) dep
+    while read -r dep; do
+      [[ -n "$dep" ]] || continue
+      dpkg-query -W -f='${Status}' "$dep" 2>/dev/null | grep -q "ok installed" || wanted+=("$dep")
+    done < <(apt-cache depends tmux 2>/dev/null | awk '$1 == "Depends:" && $2 !~ /^</ { print $2 }')
+    (cd "$tmp/packages" && apt-get download -q "${wanted[@]}" >/dev/null 2>&1) || { rm -rf "$tmp"; return 1; }
+    for package in "$tmp/packages"/*.deb; do
+      dpkg-deb -x "$package" "$tmp/root" || { rm -rf "$tmp"; return 1; }
+    done
+  else
+    rm -rf "$tmp"
+    return 1
+  fi
+  [[ -x "$tmp/root/usr/bin/tmux" ]] || { rm -rf "$tmp"; return 1; }
+  rm -rf "$dir"
+  mkdir -p "$dir/lib" "$HOME/.local/bin"
+  install -m 0755 "$tmp/root/usr/bin/tmux" "$dir/tmux"
+  # Seulement les bibliothèques que la machine n'a pas.
+  local lib found
+  while read -r lib; do
+    found="$(find "$tmp/root" -name "$lib" \( -type f -o -type l \) 2>/dev/null | head -1)"
+    [[ -n "$found" ]] && cp -L "$found" "$dir/lib/$lib"
+  done < <(ldd "$dir/tmux" 2>/dev/null | awk '/not found/ { print $1 }')
+  rm -rf "$tmp"
+  cat >"$HOME/.local/bin/tmux" <<WRAPPER
+#!/bin/sh
+# Claude Manager : tmux installé sans sudo, dans ~/$TMUX_HOME.
+LD_LIBRARY_PATH="\$HOME/$TMUX_HOME/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}" exec "\$HOME/$TMUX_HOME/tmux" "\$@"
+WRAPPER
+  chmod 0755 "$HOME/.local/bin/tmux"
+  hash -r
+  record_user tmux-home
+  tmux_ok
 }
 
 pkg_install() {

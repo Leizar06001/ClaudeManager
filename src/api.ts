@@ -108,9 +108,9 @@ export interface ClaudeWeb {
   color: string | null
 }
 
-/** An account's settings.json: model, and effort per model id. */
+/** An account's settings.json: model, every model's effort (`effortLevel`, absent before server 0.11.0-cm.7), and each model's own. */
 export type ClaudeSettings =
-  | { model: string | null; efforts: Record<string, string>; activity?: boolean }
+  | { model: string | null; effort?: string | null; efforts: Record<string, string>; activity?: boolean }
   | { error: string }
 
 export interface Favorite {
@@ -598,6 +598,9 @@ export const api = {
     accounts: string[] | null
     model: string | null
     effort: string | null
+    /** The effort for every model (`effortLevel`), each model's own taken out. */
+    everyModel: boolean
+    /** For servers before 0.11.0-cm.7, which don't know `everyModel`: the model ids the effort is set for. */
     effortModels: string[]
   }) => invoke<Record<string, ClaudeSettings>>('claude_settings_set', a),
   hostLimits: (hostId: string) => invoke<Record<string, AccountLimits>>('host_limits', { hostId }),

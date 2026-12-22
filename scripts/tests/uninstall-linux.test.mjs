@@ -280,6 +280,37 @@ test('without root nor sudo: its own part, and says what needs root', () => {
   }
 })
 
+test('without sudo, removes the tmux the install put in the home', () => {
+  const machine = fakeInstall()
+  const { root, home } = machine
+  try {
+    writeFileSync(
+      join(root, 'bin/id'),
+      `#!/usr/bin/env bash\ncase "$*" in\n  -un) echo alice ;; -u) echo 1000 ;; -nG) echo alice ;; alice) echo "uid=1000(alice)" ;; "-u alice") echo 1000 ;;\n  *) exec /usr/bin/id "$@" ;;\nesac\n`,
+      { mode: 0o755 },
+    )
+    writeFileSync(join(root, 'var/installed'), '')
+    const dir = join(home, '.local/share/claude-manager/tmux')
+    mkdirSync(join(dir, 'lib'), { recursive: true })
+    writeFileSync(join(dir, 'tmux'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    writeFileSync(join(dir, 'lib/libutempter.so.0'), 'lib')
+    writeFileSync(
+      join(home, '.local/bin/tmux'),
+      '#!/bin/sh\n# Claude Manager : tmux installé sans sudo, dans ~/.local/share/claude-manager/tmux.\nexec "$HOME/.local/share/claude-manager/tmux/tmux" "$@"\n',
+      { mode: 0o755 },
+    )
+    const run = uninstall(machine, { CM_YES: '1', CM_REMOVE: 'tmux', STUB_SUDO_STATUS: '1' })
+    assert.equal(run.status, 0, run.out)
+    assert.ok(run.lines.includes('cm:removed tmux'), run.out)
+    assert.ok(!run.lines.includes('cm:needs-root tmux'), run.out)
+    assert.ok(!at(home, '.local/share/claude-manager'), 'its folder')
+    assert.ok(!at(home, '.local/bin/tmux'), 'its launcher')
+    assert.doesNotMatch(run.log, /(apt-get|dnf|yum|pacman|zypper|apk) .*(remove|erase|purge|del)/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('the install notes what it installed, once each, without losing earlier notes', () => {
   const root = mkdtempSync(join(tmpdir(), 'cm-records-'))
   try {

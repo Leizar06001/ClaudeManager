@@ -2,6 +2,7 @@ import { useQueries } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { api, errorMessage, type RemoteHost, type UsageReport } from '../api'
+import { modelName } from '../claudeModels'
 import { LimitsSection } from './LimitsSection'
 import { shortPath, timeAgo } from './ui'
 
@@ -32,14 +33,6 @@ export function formatTokens(n: number): string {
   if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} M`
   if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)} k`
   return String(n)
-}
-
-/** `claude-opus-5-5-20261101` → `Opus 5.5` */
-function modelName(model: string): string {
-  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(model)
-  if (!match) return model
-  const family = match[1].charAt(0).toUpperCase() + match[1].slice(1)
-  return match[3] ? `${family} ${match[2]}.${match[3]}` : `${family} ${match[2]}`
 }
 
 function localDay(date: Date): string {

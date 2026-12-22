@@ -17,7 +17,9 @@ elle reprend la partie « machines distantes ».
   charge).
 - **Comptes** : créer, renommer, supprimer, couleur ; se connecter (la page Claude s'ouvre dans ton
   navigateur et tu recolles le code), se déconnecter, changer de compte en gardant les sessions ;
-  modèle et effort des nouvelles sessions (comme `/model` et `/effort`).
+  modèle et effort des nouvelles sessions (comme `/model` et `/effort`). « Opus · dernière version »
+  (et Fable, Sonnet, Haiku) suit les nouveaux modèles dès que Claude Code les connaît ; « Autre
+  modèle… » fixe une version. L'effort vaut pour tous les modèles.
 - **Sessions** : liste en direct, nouvelle session dans un dossier choisi sur la machine, reprendre,
   arrêter, redémarrer (et « tout redémarrer » après une mise à jour de Claude Code), renommer,
   archiver ; ouvrir sur claude.ai ou dans l'app Claude. Un clic sur une session ouvre sa fenêtre
@@ -65,8 +67,7 @@ Le script ([scripts/install-linux.sh](scripts/install-linux.sh)) pose d'abord de
     PC doit être sur le même Tailnet.
   - **Réseau local** : seuls les appareils de ton réseau local, rien depuis Internet. Le pare-feu
     (ufw) est ouvert à ce réseau seulement.
-  - **SSH seulement** : aucun port ouvert, l'app passe par SSH (ce tunnel arrive dans une prochaine
-    version de l'app).
+  - **SSH seulement** : aucun port ouvert, l'app passe par un tunnel SSH.
 - **Un utilisateur dédié**, sans sudo ni mot de passe, pour faire tourner Claude : il ne touche ni à
   tes fichiers ni à l'administration de la machine. Il peut reprendre tes clés SSH.
 
@@ -75,6 +76,13 @@ le service, qui tourne même déconnecté, et affiche à la fin un code d'appair
 **+ Appairer une machine**. Relancer la commande ne refait que ce qui manque, propose le mode
 réseau déjà choisi, met le serveur à jour sans couper les sessions, et donne un nouveau code.
 Sans terminal, `CM_NETWORK=tailscale|lan|ssh` et `CM_USER=<nom>` répondent aux questions.
+
+**Sans sudo** (un compte qui n'administre pas la machine, une VM en rootless…) : la même commande le
+voit et installe tout dans ton compte, sans rien changer à la machine. Si tmux manque, elle prend le
+paquet de la distribution (dnf ou apt) et le déballe dans `~/.local`. Le mode réseau est alors SSH ou
+réseau local (Tailscale demande sudo, sauf s'il tourne déjà). Pour que le serveur tourne même
+déconnecté, il faut le « linger ». Le script le demande lui-même, ce qui marche depuis la console de
+la machine. Depuis SSH, il dit quoi faire.
 
 **Le PC où tourne l'app** (Linux) : dans **+ Appairer une machine**, « Installer sur ce PC » lance le même
 script pour ton utilisateur, serveur joignable seulement depuis ce PC, puis « Appairer ce PC » l'appaire sans

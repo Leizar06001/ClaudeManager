@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 
 import { api, errorMessage, type RemoteHost, type Settings } from '../api'
 import { useSettings } from '../settings'
-import { EFFORTS, effortLabel, effortModels, MODELS, modelLabel } from '../claudeModels'
+import { EFFORTS, effortLabel, knownEffortModels, modelChange, modelLabel } from '../claudeModels'
+import { ModelChoice } from './ModelPicker'
 import { notify } from '../watcher'
 import { MOD } from './CommandPalette'
 import { INSTALL_COMMAND } from './PairDialog'
@@ -63,9 +64,11 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
         api.claudeSettingsSet({
           hostId: host.id,
           accounts: null,
-          model: settings.defaultModel,
-          effort: settings.defaultEffort,
-          effortModels: effortModels(settings.defaultModel ?? ''),
+          ...modelChange(
+            settings.defaultModel,
+            settings.defaultEffort,
+            knownEffortModels(queryClient.getQueryData(['claudeSettings', host.id])),
+          ),
         }),
       ),
     )
@@ -204,13 +207,7 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
           Ce qui suit sert aux comptes créés depuis l’app, ou à tout aligner d’un coup.
         </p>
         <Row label="Modèle">
-          <select value={settings.defaultModel ?? ''} onChange={(e) => set({ defaultModel: e.target.value || null })}>
-            {MODELS.map((model) => (
-              <option key={model.value} value={model.value}>
-                {model.label}
-              </option>
-            ))}
-          </select>
+          <ModelChoice value={settings.defaultModel ?? ''} onChange={(model) => set({ defaultModel: model || null })} />
         </Row>
         <Row label="Effort">
           <select value={settings.defaultEffort ?? ''} onChange={(e) => set({ defaultEffort: e.target.value || null })}>

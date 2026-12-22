@@ -1,10 +1,13 @@
 # Run on the host over ssh: reads, or changes, the model and effort Claude
 # Code starts with, in each account's settings.json: the keys /model and
-# /effort write (`model`, and `modelSettings.<model id>.effortLevel`). Leaves
-# every other key as it was.
+# /effort write (`model`, and `modelSettings.<model id>.effortLevel`), or
+# every model's effort (`effortLevel`). Leaves every other key as it was.
 #
 #   python3 - get <name>=<config dir> ...
-#   python3 - set <model|-> <effort|-> <model ids, comma-separated> <name>=<config dir> ...
+#   python3 - set <model|-> <effort|-> <model ids, comma-separated | *> <name>=<config dir> ...
+#
+# `*` for the ids: the effort for every model, at the top of the file; each
+# model's own is taken out, since it would win.
 #   python3 - hooks <on|off> <name>=<config dir> ...
 #
 # `-` removes the key: Claude Code's own default then.
@@ -23,7 +26,8 @@ elif mode == "hooks":
     accounts = sys.argv[3:]
 else:
     model, effort = sys.argv[2], sys.argv[3]
-    ids = [i for i in sys.argv[4].split(",") if i]
+    every_model = sys.argv[4] == "*"
+    ids = [] if every_model else [i for i in sys.argv[4].split(",") if i]
     accounts = sys.argv[5:]
 
 HOOK_DIR = os.path.expanduser("~/.claude-manager")
@@ -168,6 +172,19 @@ for arg in accounts:
             settings = data.get("modelSettings")
             if not isinstance(settings, dict):
                 settings = {}
+            if every_model:
+                if effort == "-":
+                    data.pop("effortLevel", None)
+                else:
+                    data["effortLevel"] = effort
+                for key in list(settings):
+                    entry = settings[key]
+                    if isinstance(entry, dict) and "effortLevel" in entry:
+                        entry = {k: v for k, v in entry.items() if k != "effortLevel"}
+                        if entry:
+                            settings[key] = entry
+                        else:
+                            del settings[key]
             for key in ids:
                 entry = settings.get(key)
                 entry = dict(entry) if isinstance(entry, dict) else {}
@@ -197,7 +214,13 @@ for arg in accounts:
                 if os.path.exists(tmp):
                     os.unlink(tmp)
                 raise
-        out[name] = {"model": data.get("model"), "efforts": efforts_of(data), "activity": has_ours(data)}
+        effort_level = data.get("effortLevel")
+        out[name] = {
+            "model": data.get("model"),
+            "effort": effort_level if isinstance(effort_level, str) and effort_level else None,
+            "efforts": efforts_of(data),
+            "activity": has_ours(data),
+        }
     except (OSError, ValueError) as err:
         out[name] = {"error": str(err)[:200]}
 json.dump(out, sys.stdout, separators=(",", ":"))

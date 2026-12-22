@@ -3,6 +3,14 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.6
+
+**Amélioré**
+- Modèles : la liste ne vieillit plus quand un modèle sort. « Opus · dernière version » (et Fable, Sonnet, Haiku, avec ou sans contexte 1M) prend le dernier modèle que Claude Code connaît, Opus 5.6 aujourd'hui. « Autre modèle… » fixe une version par son identifiant (`claude-opus-5-6`). Un compte réglé sur une version précise (« Opus 5.5 ») le reste : choisis « Opus · dernière version » pour suivre les nouvelles.
+- L'effort vaut pour tous les modèles, ceux qui sortiront compris, au lieu d'une liste de modèles écrite dans l'app. Il faut le serveur 0.11.0-cm.7 (badge « màj serveur » sur les machines plus anciennes, qui gardent l'ancien comportement).
+- Installation sur un compte sans sudo (une VM en rootless, par exemple) : la même commande le voit et installe tout dans le compte, sans rien changer à la machine. Si tmux manque, elle prend le paquet de la distribution (dnf ou apt) et le met dans `~/.local`. Le mode réseau est alors SSH ou réseau local. La désinstallation sait retirer ce tmux.
+- Installation en mode SSH : le script prévient quand sshd ne tourne pas sur la machine.
+
 ## v0.5.5
 
 **Amélioré**

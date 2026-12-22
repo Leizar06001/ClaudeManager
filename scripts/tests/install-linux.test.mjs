@@ -102,6 +102,57 @@ test('without a terminal: the variables, else the defaults, never a new user', (
   assert.notEqual(run('choose_user', [], { CM_USER: 'Bad Name' }).status, 0)
 })
 
+test('without sudo: this user only, and Tailscale only when it already runs', () => {
+  const me = execFileSync('id', ['-un'], { encoding: 'utf8' }).trim()
+  const rootless = (body, env = {}, tailscale = false) =>
+    run(`tailscale_ready() { return ${tailscale ? 0 : 1}; }; ${body}`, [], { ROOTLESS: '1', ...env })
+  assert.equal(rootless('choose_user').out, me)
+  assert.equal(rootless('choose_user', { CM_USER: '-' }).out, me)
+  const other = rootless('choose_user', { CM_USER: 'claude' })
+  assert.notEqual(other.status, 0)
+  assert.match(other.err, /demande sudo/)
+
+  assert.equal(rootless('choose_network ""').out, 'ssh', 'Tailscale would need sudo')
+  assert.equal(rootless('choose_network lan').out, 'lan')
+  assert.equal(rootless('choose_network tailscale').out, 'ssh', 'the mode before, when it can no longer be')
+  assert.equal(rootless('choose_network ""', {}, true).out, 'tailscale', 'already on the Tailnet')
+  const tailscale = rootless('choose_network ""', { CM_NETWORK: 'tailscale' })
+  assert.notEqual(tailscale.status, 0)
+  assert.match(tailscale.err, /demande sudo/)
+})
+
+test('tells when sudo is there to use', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cm-sudo-'))
+  try {
+    const bin = join(root, 'bin')
+    execFileSync('mkdir', ['-p', bin])
+    // sudo wants a password; id says the groups.
+    writeFileSync(join(bin, 'sudo'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    const usable = (groups) => {
+      writeFileSync(join(bin, 'id'), `#!/bin/sh\n[ "$1" = -nG ] && echo "${groups}" && exit 0\nexec /usr/bin/id "$@"\n`, { mode: 0o755 })
+      return run('sudo_usable && echo yes || echo no', [], { PATH: `${bin}:${process.env.PATH}` }).out
+    }
+    assert.equal(usable('alice wheel'), 'yes')
+    assert.equal(usable('alice sudo docker'), 'yes')
+    assert.equal(usable('alice docker'), 'no')
+    writeFileSync(join(bin, 'sudo'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    assert.equal(usable('alice'), 'yes', 'sudo without a password')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('without sudo, notes nothing for the machine', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cm-rootless-'))
+  try {
+    const result = run('record_machine; record_machine tmux', [], { ROOTLESS: '1', CM_RECORD_DIR: join(root, 'var') })
+    assert.equal(result.status, 0, result.err)
+    assert.equal(execFileSync('ls', ['-A', root], { encoding: 'utf8' }), '')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('the dedicated user gets this very script: its functions and constants', () => {
   // As admin_stage sends it to as_user, to a bash with an empty environment.
   const shipped = run(

@@ -49,11 +49,13 @@ pub fn get_command(accounts: &[(String, String)]) -> AppResult<String> {
 }
 
 /// `model`, `effort`: `None` removes the key (Claude Code's default).
-/// `effort_models`: the model ids the effort is set for.
+/// `effort_models`: the model ids the effort is set for; with
+/// `every_model`, none: the effort is every model's (`effortLevel`).
 pub fn set_command(
     model: Option<&str>,
     effort: Option<&str>,
     effort_models: &[String],
+    every_model: bool,
     accounts: &[(String, String)],
 ) -> AppResult<String> {
     if let Some(model) = model.filter(|model| !model_ok(model)) {
@@ -71,8 +73,8 @@ pub fn set_command(
         "set".to_owned(),
         quote(model.unwrap_or("-")),
         quote(effort.unwrap_or("-")),
-        // An empty list still has to be one word.
-        quote(&effort_models.join(",")),
+        // An empty list still has to be one word; `*`: every model.
+        quote(&if every_model { "*".to_owned() } else { effort_models.join(",") }),
     ];
     words.extend(account_words(accounts)?);
     Ok(words.join(" "))
@@ -92,6 +94,7 @@ mod tests {
             Some("claude-fable-5-2[1m]"),
             Some("xhigh"),
             &["claude-fable-5-2".into()],
+            false,
             &accounts(),
         )
         .unwrap();
@@ -100,17 +103,21 @@ mod tests {
             "python3 - set 'claude-fable-5-2[1m]' 'xhigh' 'claude-fable-5-2' 'default=/home/alex/.claude'"
         );
         assert_eq!(
-            set_command(None, None, &[], &accounts()).unwrap(),
+            set_command(None, None, &[], false, &accounts()).unwrap(),
             "python3 - set '-' '-' '' 'default=/home/alex/.claude'"
+        );
+        assert_eq!(
+            set_command(Some("opus"), Some("max"), &["claude-opus-5-5".into()], true, &accounts()).unwrap(),
+            "python3 - set 'opus' 'max' '*' 'default=/home/alex/.claude'"
         );
         assert_eq!(get_command(&accounts()).unwrap(), "python3 - get 'default=/home/alex/.claude'");
     }
 
     #[test]
     fn refuses_what_isnt_a_model_or_an_effort() {
-        assert!(set_command(Some("opus'; rm -rf ~"), None, &[], &accounts()).is_err());
-        assert!(set_command(Some("-x"), None, &[], &accounts()).is_err());
-        assert!(set_command(None, Some("turbo"), &[], &accounts()).is_err());
-        assert!(set_command(None, Some("high"), &["a b".into()], &accounts()).is_err());
+        assert!(set_command(Some("opus'; rm -rf ~"), None, &[], true, &accounts()).is_err());
+        assert!(set_command(Some("-x"), None, &[], true, &accounts()).is_err());
+        assert!(set_command(None, Some("turbo"), &[], true, &accounts()).is_err());
+        assert!(set_command(None, Some("high"), &["a b".into()], false, &accounts()).is_err());
     }
 }

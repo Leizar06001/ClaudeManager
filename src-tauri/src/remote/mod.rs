@@ -63,7 +63,7 @@ fn this_computer() -> String {
 
 /// The version of the server (Claude Manager's fork) the app knows: what
 /// the install script puts on a machine, and what "update" puts there.
-pub const SERVER_VERSION: &str = "v0.11.0-cm.6";
+pub const SERVER_VERSION: &str = "v0.11.0-cm.7";
 
 /// Pairing with a host whose server listens on the host itself only:
 /// through an SSH tunnel to it, logging in as `user` (ssh's default when
@@ -1079,6 +1079,7 @@ pub fn terminal_attach_args(host: &RemoteHost, attach: &str) -> AppResult<Vec<St
             "That isn't a tmux window to open in a terminal.".into(),
         ));
     };
+    let view = format!("{HOME_BIN}{view}");
     // ssh joins the words after the host and hands them to the remote shell,
     // which reads `\;` as tmux's `;`.
     let target = match &host.ssh_user {
@@ -1097,6 +1098,12 @@ pub fn terminal_view(host: &RemoteHost, attach: &str) -> AppResult<String> {
 
 /// What a session of the app's views is called: the server's own, then this.
 const VIEW: &str = "-cmv";
+
+/// Before a view: tmux from ~/.local/bin first, as the server's service
+/// has it. Without sudo, the install script puts tmux there, and a command
+/// run over ssh doesn't always have that folder in its PATH (Debian's
+/// .bashrc stops early when nobody types).
+const HOME_BIN: &str = "PATH=\"$HOME/.local/bin:$PATH\" ";
 
 /// Pure: for exactly the server's `tmux [-L <socket>] attach -t <session> \;
 /// select-window -t @<n>`, the command that shows that window in a terminal
@@ -1181,6 +1188,50 @@ mod tests {
             super::attach_view("tmux attach -t conductor-cmv1234 \\; select-window -t @7", "y").as_deref(),
             Some("tmux new-session -s conductor-cmvy -n cmv-wait sleep\\ 3 \\; link-window -s @7 -t conductor-cmvy \\; kill-window -t conductor-cmvy:cmv-wait \\; set-option destroy-unattached on")
         );
+    }
+
+    /// The view finds a tmux in ~/.local/bin even when PATH doesn't have it:
+    /// run by a real shell, with a tmux there that says what it was given.
+    #[cfg(unix)]
+    #[test]
+    fn a_view_runs_the_tmux_of_the_home_first() {
+        let host = super::RemoteHost {
+            id: "h".into(),
+            label: "vm".into(),
+            hostname: "vm".into(),
+            addresses: vec!["vm:7443".into()],
+            fingerprint: "ab".repeat(32),
+            client_id: "c".into(),
+            paired_at: "2026-12-22T00:00:00Z".into(),
+            last_good_address: None,
+            profiles: Default::default(),
+            ssh_user: None,
+            ssh_key: None,
+            ssh_via: Default::default(),
+            ssh_host: None,
+            tunnel_port: None,
+            wsl_distro: None,
+            local: false,
+            icon: None,
+            port_forwards: Vec::new(),
+        };
+        let view = super::terminal_view(&host, "tmux -L aip attach -t ai \\; select-window -t @3").unwrap();
+        assert!(view.starts_with("PATH=\"$HOME/.local/bin:$PATH\" tmux -L aip new-session -s ai-cmv"), "{view}");
+
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("tmux"), "#!/bin/sh\nprintf '%s|' \"$@\"\n").unwrap();
+        std::fs::set_permissions(bin.join("tmux"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", &view])
+            .env("HOME", home.path())
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(said.starts_with("-L|aip|new-session|-s|ai-cmv"), "{said}");
+        assert!(said.contains("|;|link-window|-s|@3|"), "tmux's own `;`: {said}");
     }
 
     #[test]

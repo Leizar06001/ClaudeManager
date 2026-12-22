@@ -331,11 +331,20 @@ try {
   await page.keyboard.press('Escape')
   await page.getByRole('dialog', { name: 'Couleur du compte' }).waitFor({ state: 'detached' })
   await page.locator('.model-line').getByRole('button', { name: 'modifier' }).click()
-  await page.getByLabel('Modèle').selectOption('claude-fable-5-2[1m]')
+  await page.getByLabel('Modèle').selectOption('fable[1m]')
   await page.getByLabel('Effort').selectOption('max')
   await shot('04c-model-edit')
   await page.locator('.model-line').getByRole('button', { name: 'Enregistrer' }).click()
-  await page.getByText('Fable 5.2 · contexte 1M · effort maximum').waitFor()
+  await page.getByText('Fable · dernière version · contexte 1M · effort maximum').waitFor()
+  // « Autre modèle… » pins one version, by its id.
+  await page.locator('.model-line').getByRole('button', { name: 'modifier' }).click()
+  await page.getByLabel('Modèle').selectOption('…')
+  const modelId = page.getByRole('dialog').getByRole('textbox')
+  await modelId.fill('claude-opus-5-6')
+  await shot('04d-model-other')
+  await modelId.press('Enter')
+  await page.locator('.model-line').getByRole('button', { name: 'Enregistrer' }).click()
+  await page.getByText('Opus 5.6 · effort maximum').waitFor()
 
   // Claude's activity: "Refactor du parser" is done after a few looks. No install line any more.
   if (await page.getByText('Suivi de Claude :').count()) failures.push('the account page still offers to install the follow hooks')

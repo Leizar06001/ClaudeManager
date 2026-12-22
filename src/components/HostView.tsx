@@ -10,7 +10,7 @@ import { ServerUninstall, ServerUpdate } from './ServerUpdate'
 import { isOlder, type HostFocus } from '../serverVersion'
 import { SshCard } from './SshCard'
 import { Badge, ErrorText, useAction } from './ui'
-import { effortModels } from '../claudeModels'
+import { knownEffortModels, modelChange } from '../claudeModels'
 import { useRefreshInterval, useSettings } from '../settings'
 import { ask, askText } from '../dialogs'
 import { openFiles, openInApp } from '../terminal/store'
@@ -75,9 +75,11 @@ export function HostView({
         api.claudeSettingsSet({
           hostId: host.id,
           accounts: [created.name],
-          model: settings.defaultModel,
-          effort: settings.defaultEffort,
-          effortModels: effortModels(settings.defaultModel ?? ''),
+          ...modelChange(
+            settings.defaultModel,
+            settings.defaultEffort,
+            knownEffortModels(queryClient.getQueryData(['claudeSettings', host.id])),
+          ),
         }),
       )
       void queryClient.invalidateQueries({ queryKey: ['claudeSettings', host.id] })
