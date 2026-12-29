@@ -1528,6 +1528,11 @@ kbd {
   color: #e5e7eb;
   font: 0.8rem system-ui, sans-serif;
 }
+.term-ended button {
+  margin-left: 0.5rem;
+  padding: 0 0.5rem;
+  cursor: pointer;
+}
 .term-drop {
   position: absolute;
   pointer-events: none;

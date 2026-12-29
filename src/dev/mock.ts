@@ -513,7 +513,11 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       const term = terms.get(args.id as number)
       if (!term) return null
       for (const char of args.data as string) {
-        if (char === '\r') {
+        // ssh's own way out (Entrée, ~, .): the connection lost, as when the network goes.
+        if (char === '\r' && term.typed === '~.') {
+          setTimeout(() => void emit('terminal-exit', { id: args.id, code: 255 }), 50)
+          term.typed = ''
+        } else if (char === '\r') {
           term.lines.push(term.prompt + term.typed)
           if (term.typed === 'ls') term.lines.push('projets  notes.md  .claude-accounts')
           term.typed = ''

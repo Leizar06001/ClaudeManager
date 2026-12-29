@@ -23,6 +23,8 @@ export interface PaneInfo {
   /** It ended, with this code (null: unknown). */
   exited: number | null | undefined
   error: string | null
+  /** Its connection was lost: how many times in a row it has tried again on its own. */
+  reconnecting?: number
   /** Put back at start: it doesn't start a stopped WSL distribution on its own. */
   restored?: boolean
   /** Its WSL distribution is stopped: a button starts it. */

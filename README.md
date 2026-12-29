@@ -25,7 +25,8 @@ elle reprend la partie « machines distantes ».
   archiver ; ouvrir sur claude.ai ou dans l'app Claude. Un clic sur une session ouvre sa fenêtre
   (ou SSH, au choix).
 - **Fenêtre tmux** : voir l'écran d'une session et taper dedans (tes messages, la zone de saisie, les outils,
-  les diffs et les questions en couleur), ou l'ouvrir en SSH dans un terminal.
+  les diffs et les questions en couleur), ou l'ouvrir en SSH dans un terminal. Quand la connexion tombe, la
+  fenêtre se reconnecte toute seule (la session continue dans tmux sur la machine).
 - **Serveurs Remote Control** : démarrer dans un dossier, arrêter, ouvrir leur page claude.ai.
 - **Archives** : restaurer, supprimer.
 - **Vue Remote Control** : toutes les sessions connectées, sur toutes les machines, par compte.

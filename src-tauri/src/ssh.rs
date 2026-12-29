@@ -217,6 +217,13 @@ fn base_options(key: Option<&str>, settings: &Settings) -> Vec<String> {
     options
 }
 
+/// For a terminal the user types in: ssh checks the connection every 15 s,
+/// so a network that drops idle connections keeps it, and a dead one ends
+/// it after 45 s instead of hanging (the app's terminal then reconnects).
+fn keepalive() -> [String; 4] {
+    ["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"].map(str::to_owned)
+}
+
 /// Without a console window of its own (Windows).
 pub(crate) fn hidden(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
@@ -511,6 +518,7 @@ pub fn terminal_command(
     }
     let key = key_for(host, settings)?;
     let mut words = vec!["-t".to_owned()];
+    words.extend(keepalive());
     words.extend(base_options(key.as_deref(), settings));
     words.extend(["--".to_owned(), target(host, user)?]);
     if let Some(attach) = attach {
@@ -532,6 +540,7 @@ pub fn open_running(host: &RemoteHost, user: Option<&str>, line: &str, settings:
     }
     let key = key_for(host, settings)?;
     let mut words = vec!["-t".to_owned()];
+    words.extend(keepalive());
     words.extend(base_options(key.as_deref(), settings));
     words.extend(["--".to_owned(), target(host, user)?]);
     open_console(&words, line)
@@ -547,7 +556,9 @@ pub fn open_shell(host: &RemoteHost, user: Option<&str>, settings: &Settings) ->
     if host.local {
         return open_console_running("sh", &crate::local::shell_words());
     }
-    open_console_running("ssh", &login_words(host, user, settings)?)
+    let mut words = keepalive().to_vec();
+    words.extend(login_words(host, user, settings)?);
+    open_console_running("ssh", &words)
 }
 
 /// `-d <distro> [-u <user>]`, checked.
@@ -722,6 +733,26 @@ mod tests {
         assert_eq!(check_url("# Tailscale SSH requires an additional check."), None);
         assert_eq!(check_url("visit: https://evil.example/a/x"), None);
         assert_eq!(check_url("visit: https://login.tailscale.com/a/x?y=\"z\""), None);
+    }
+
+    #[test]
+    fn the_app_terminal_keeps_its_connection_alive() {
+        let host: RemoteHost = serde_json::from_value(serde_json::json!({
+            "id": "h",
+            "label": "h",
+            "hostname": "atelier",
+            "addresses": ["100.1.2.3:7443"],
+            "fingerprint": "ab".repeat(32),
+            "clientId": "c",
+            "pairedAt": "2026-12-01T00:00:00Z",
+        }))
+        .unwrap();
+        let (program, words) = terminal_command(&host, Some("alex"), Some("tmux attach -t x"), &Settings::default()).unwrap();
+        assert_eq!(program, "ssh");
+        assert!(words.windows(2).any(|pair| pair == ["-o", "ServerAliveInterval=15"]));
+        assert!(words.windows(2).any(|pair| pair == ["-o", "ServerAliveCountMax=3"]));
+        // The options come before the host, the command after it.
+        assert_eq!(&words[words.len() - 3..], ["--", "alex@atelier", "tmux attach -t x"]);
     }
 
     #[test]

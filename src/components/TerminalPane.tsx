@@ -6,6 +6,7 @@ import { api, errorMessage, isWslStopped, tmuxAttach, type RemoteSession, type T
 import { color256 } from '../ansi'
 import { pieces } from '../terminal/cells'
 import { keyBytes, pasteBytes, wheelBytes } from '../terminal/keys'
+import { HELD, LOST, reconnectDelay, shouldReconnect } from '../terminal/reconnect'
 import {
   closePane,
   detach,
@@ -161,7 +162,7 @@ export function TerminalPane({
         throw new Error(`Impossible de retrouver la fenêtre de la session : ${errorMessage(error)}`)
       }
       const session = list.find((each) => each.id === sessionId)
-      if (!session) throw new Error('Cette session n’existe plus.')
+      if (!session) throw new Error(GONE)
       if (!session.window) throw new Error(NOT_RUNNING)
       const current = tmuxAttach(session.window)
       if (current !== info.attach) updatePane(info.id, { attach: current })
@@ -195,6 +196,35 @@ export function TerminalPane({
     updatePane(info.id, { termId: null, exited: undefined, error: null })
     void api.terminalClose(old).catch(() => {})
   }, [liveWindow, info.attach, info.termId, info.id, info.error])
+
+  /** Connects again: after a lost connection, or as another try. `tries`: the ones done on its own. */
+  function reconnect(tries?: number) {
+    const old = info.termId
+    updatePane(info.id, { termId: null, exited: undefined, error: null, reconnecting: tries })
+    if (old !== null) void api.terminalClose(old).catch(() => {})
+  }
+
+  // A session's window whose connection was lost: tried again on its own, later each time, and at
+  // once when the network comes back.
+  const tries = info.reconnecting ?? 0
+  const delay = shouldReconnect(info, (error) => error === NOT_RUNNING || error === GONE) ? reconnectDelay(tries) : null
+  useEffect(() => {
+    if (delay === null) return
+    const again = () => reconnect(tries + 1)
+    const timer = setTimeout(again, delay)
+    window.addEventListener('online', again)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('online', again)
+    }
+  }, [delay, tries, info.id, info.termId, info.exited, info.error])
+
+  // A connection that held: the next loss starts its tries from the first again.
+  useEffect(() => {
+    if (info.termId === null || info.exited !== undefined || info.reconnecting === undefined) return
+    const timer = setTimeout(() => updatePane(info.id, { reconnecting: undefined }), HELD)
+    return () => clearTimeout(timer)
+  }, [info.id, info.termId, info.exited, info.reconnecting])
 
   // A pane that comes back (moved, another tab) gets the screen again.
   useEffect(() => {
@@ -372,8 +402,9 @@ export function TerminalPane({
           </p>
         ) : (
           <p className="term-note error">
-            {info.error}{' '}
-            <button type="button" onClick={() => updatePane(info.id, { error: null })}>
+            {info.error}
+            {delay !== null && ' Nouvel essai automatique…'}{' '}
+            <button type="button" onClick={() => updatePane(info.id, { error: null, reconnecting: undefined })}>
               Réessayer
             </button>
           </p>
@@ -413,12 +444,22 @@ export function TerminalPane({
       )}
       {info.exited !== undefined && (
         <p className="term-note term-ended">
-          Terminé{info.exited !== null ? ` (code ${info.exited})` : ''}.
+          {info.exited === LOST
+            ? delay !== null
+              ? 'Connexion perdue, nouvel essai automatique…'
+              : 'Connexion perdue.'
+            : `Terminé${info.exited !== null ? ` (code ${info.exited})` : ''}.`}
+          <button type="button" onClick={() => reconnect()}>
+            {info.exited === LOST ? 'Reconnecter' : 'Rouvrir'}
+          </button>
         </p>
       )}
     </div>
   )
 }
+
+/** A session's terminal whose session is gone (archived, deleted). */
+const GONE = 'Cette session n’existe plus.'
 
 /** A session's terminal whose session doesn't run: it opens on its own when the session starts again. */
 const NOT_RUNNING = 'Cette session ne tourne pas : son terminal s’ouvrira quand elle sera relancée.'

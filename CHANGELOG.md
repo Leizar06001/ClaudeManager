@@ -3,6 +3,12 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.7
+
+**Corrigé**
+- Terminaux : quand la connexion SSH tombait (« Connection reset by peer », « Broken pipe »), le terminal restait sur « Terminé (code 255) » et il fallait fermer l'onglet. Le terminal d'une session se reconnecte maintenant tout seul : la session continue dans tmux sur la machine, rien n'est perdu. Il réessaie vite au début, puis toutes les 30 s pendant une dizaine de minutes, et tout de suite quand le réseau revient. Un shell attend le bouton « Reconnecter » (celui de la machine s'est arrêté avec la connexion), et un terminal terminé propose « Rouvrir ».
+- SSH vérifie la connexion toutes les 15 s, dans les terminaux de l'app comme dans les terminaux externes : un routeur, un pare-feu ou un VPN qui coupe les connexions inactives ne la coupe plus, et une connexion morte se termine au bout de 45 s au lieu de rester figée.
+
 ## v0.5.6
 
 **Amélioré**
