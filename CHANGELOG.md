@@ -3,6 +3,12 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.8
+
+**Corrigé**
+- La case qui répond oui à « Trust this folder? » à la création d'une session ne marchait plus : depuis Claude Code 2.1.35x, la question a changé de texte (« Trust this folder? », « Trust this repository? »), et les nouvelles sessions restaient bloquées dessus. Il faut le serveur 0.11.0-cm.8 (badge « màj serveur » sur les machines) ; les anciennes versions de Claude Code restent comprises.
+- De même au démarrage d'un serveur Remote Control dans un dossier : sa question est devenue un menu, qui reçoit maintenant la réponse.
+
 ## v0.5.7
 
 **Corrigé**
