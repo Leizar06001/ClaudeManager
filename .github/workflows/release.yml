@@ -21,10 +21,10 @@ jobs:
             args: ''
           - os: windows-latest
             args: ''
-          # Un seul .app pour Apple Silicon et Intel ; pas de signature Apple
+          # Apple Silicon seulement, plus d'Intel ; pas de signature Apple
           # (signature ad hoc) : la première fois, clic droit puis « Ouvrir ».
           - os: macos-latest
-            args: --target universal-apple-darwin
+            args: --target aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     env:
       # Au niveau du job : un `if:` d'étape ne voit pas les secrets directement.
@@ -54,7 +54,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
         with:

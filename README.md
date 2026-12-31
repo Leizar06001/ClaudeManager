@@ -93,7 +93,7 @@ code à recopier. Ses terminaux, ses fichiers et ses commandes tournent ensuite 
 `remote-control-conductor-server` dans `~/.local/bin` et lancé, « Appairer ce PC » apparaît dans **+ Appairer une
 machine**. Un Mac déjà appairé par SSH (sur `127.0.0.1`) le devient avec **Appairer à nouveau**, sur sa page. L'app
 trouve tmux et python3 dans Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`). La mise à jour du serveur depuis l'app
-reste réservée à Linux.
+marche sur les Mac Apple Silicon (pas d'Intel) et garde le PATH de son agent launchd.
 
 Une machine déjà appairée dont le serveur a été réinstallé (ou dont l'app a perdu l'accès) : **Appairer à
 nouveau**, sur sa page, avec un nouveau code ; elle garde son nom, son icône et ses réglages.
