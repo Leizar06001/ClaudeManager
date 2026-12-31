@@ -3,6 +3,14 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.11
+
+**Corrigé**
+- Sur Mac, le trousseau redemandait le mot de passe après chaque mise à jour (« Claude Manager veut utiliser vos informations confidentielles… »). Il le demande une dernière fois à l'installation de cette version, pour chaque clé que l'app y garde ; ensuite, les clés suivent l'app quand elle se met à jour. Une version installée à la main (dmg) le redemande une fois.
+- Terminaux des sessions sur ce Mac : les caractères spéciaux (accents, symboles, cadres) s'affichaient mal quand l'app était ouverte depuis le Finder, qui ne lui donne pas de langue. Un shell ouvert sur ce Mac passe aussi en UTF-8.
+- L'effort choisi pour les nouvelles sessions n'était pas pris par Opus 5.5, Sonnet 5.5, Fable 5.2 et les modèles plus récents, qui partaient à « moyen » : Claude Code ignore pour eux le réglage commun à tous les modèles. L'app l'écrit maintenant aussi par famille de modèles, ce qui suit les nouvelles versions. À refaire une fois : **modifier** puis **Enregistrer** sur chaque compte, ou « appliquer à tous les comptes » dans les réglages.
+- « Maximum » n'est plus proposé comme effort par défaut : Claude Code ne le prend que pour une session, avec `/effort max`. Un réglage sur « Maximum » devient « Très élevé ».
+
 ## v0.5.10
 
 **Corrigé**
