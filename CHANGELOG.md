@@ -3,6 +3,14 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.10
+
+**Corrigé**
+- La mise à jour du serveur (badge « màj serveur ») marche sur un Mac Apple Silicon : elle refusait tout ce qui n'était pas Linux. Le serveur arm64 de la 0.11.0-cm.8 est publié. L'agent launchd garde son PATH (Homebrew, tes outils), et les sessions continuent dans tmux.
+
+**Amélioré**
+- L'app pour Mac est construite pour Apple Silicon seulement, comme le serveur : plus de version Intel.
+
 ## v0.5.9
 
 **Amélioré**
