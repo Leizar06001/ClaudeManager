@@ -1096,6 +1096,14 @@ pub fn terminal_view(host: &RemoteHost, attach: &str) -> AppResult<String> {
     Ok(args.pop().unwrap_or_default())
 }
 
+/// The same for the app's own terminals: tmux takes the mouse, in this view
+/// only. The wheel then goes through the window's history; without it the
+/// terminal has arrow keys to send, which Claude Code reads as "the previous
+/// prompt". Not in a console of its own: it would lose its text selection.
+pub fn app_terminal_view(host: &RemoteHost, attach: &str) -> AppResult<String> {
+    Ok(format!("{} \\; set-option mouse on", terminal_view(host, attach)?))
+}
+
 /// What a session of the app's views is called: the server's own, then this.
 const VIEW: &str = "-cmv";
 
@@ -1219,6 +1227,10 @@ mod tests {
         };
         let view = super::terminal_view(&host, "tmux -L aip attach -t ai \\; select-window -t @3").unwrap();
         assert!(view.starts_with("PATH=\"$HOME/.local/bin:$PATH\" tmux -u -L aip new-session -s ai-cmv"), "{view}");
+
+        let in_app = super::app_terminal_view(&host, "tmux -L aip attach -t ai \\; select-window -t @3").unwrap();
+        assert!(in_app.ends_with(" \\; set-option destroy-unattached on \\; set-option mouse on"), "{in_app}");
+        assert!(!view.contains("mouse"), "{view}");
 
         let home = tempfile::tempdir().unwrap();
         let bin = home.path().join(".local/bin");

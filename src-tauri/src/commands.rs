@@ -576,8 +576,8 @@ pub async fn terminal_open(
         }
     }
     // A tmux window: checked, and shown in a view of its own (see
-    // `remote::terminal_view`).
-    let view = attach.as_deref().map(|attach| remote::terminal_view(&host, attach)).transpose()?;
+    // `remote::app_terminal_view`).
+    let view = attach.as_deref().map(|attach| remote::app_terminal_view(&host, attach)).transpose()?;
     let user = ssh_user(&list, &host).await;
     let (program, words) = ssh::terminal_command(&host, user.as_deref(), view.as_deref(), &settings::load()?)?;
     crate::terminal::open(app, &program, words, columns, rows, theme)

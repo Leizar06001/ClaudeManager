@@ -6,6 +6,7 @@ import { api, errorMessage, isWslStopped, tmuxAttach, type RemoteSession, type T
 import { color256 } from '../ansi'
 import { pieces } from '../terminal/cells'
 import { keyBytes, pasteBytes, wheelBytes } from '../terminal/keys'
+import { newWheel, wheelSteps } from '../terminal/wheel'
 import { HELD, LOST, reconnectDelay, shouldReconnect } from '../terminal/reconnect'
 import {
   closePane,
@@ -23,6 +24,8 @@ import {
 } from '../terminal/store'
 import { readClipboard, useContextMenu, writeClipboard } from './ContextMenu'
 
+/** The pixels of a wheel notch, for the programs that take the wheel (tmux goes 5 lines a notch). */
+const WHEEL_STEP = 60
 const FONT = "'Cascadia Mono', Consolas, 'DejaVu Sans Mono', Menlo, monospace"
 
 /** Width of one character of the terminal font. */
@@ -95,6 +98,9 @@ export function TerminalPane({
   const box = useRef<HTMLDivElement>(null)
   /** When Ctrl+V (Cmd+V) was last pressed here: the only paste the browser's paste event brings. */
   const pasteKey = useRef(0)
+  const wheel = useRef(newWheel())
+  /** Notches up in a session's window, not yet come back down: see `type`. */
+  const scrolledUp = useRef(0)
   const frame = useFrame(info.termId)
   const menu = useContextMenu()
   const queryClient = useQueryClient()
@@ -244,9 +250,20 @@ export function TerminalPane({
     if (info.termId !== null && info.exited === undefined) void api.terminalInput(info.termId, data)
   }
 
+  /**
+   * What the user types. A session's window scrolled up is in tmux's copy
+   * mode, which would take the keys for itself: back down first (it leaves
+   * the mode at the bottom; the notches too many do nothing).
+   */
+  const type = (data: string) => {
+    const back = info.attach !== null && frame?.mouse ? scrolledUp.current : 0
+    scrolledUp.current = 0
+    send(wheelBytes(false, 1, 1).repeat(back) + data)
+  }
+
   async function paste() {
     const text = await readClipboard()
-    if (text) send(pasteBytes(text, frame?.bracketedPaste ?? false))
+    if (text) type(pasteBytes(text, frame?.bracketedPaste ?? false))
   }
 
   // A tab put back at start on a stopped WSL distribution: started on request, then it connects.
@@ -301,7 +318,7 @@ export function TerminalPane({
   }
 
   function onKeyDown(event: React.KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'v') pasteKey.current = Date.now()
+    if (event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'v') pasteKey.current = Date.now()
     const zoomed = zoomKey(event)
     if (zoomed !== null) {
       event.preventDefault()
@@ -317,7 +334,9 @@ export function TerminalPane({
       window.getSelection()?.removeAllRanges()
       return
     }
-    if ((ctrlShift && event.code === 'KeyV') || (event.shiftKey && event.key === 'Insert')) {
+    // ⌘V: read here, WebKit sends no paste event outside a text field.
+    const commandV = event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'v'
+    if (commandV || (ctrlShift && event.code === 'KeyV') || (event.shiftKey && event.key === 'Insert')) {
       event.preventDefault()
       void paste()
       return
@@ -346,28 +365,50 @@ export function TerminalPane({
     if (bytes === null) return
     event.preventDefault()
     window.getSelection()?.removeAllRanges()
-    send(bytes)
+    type(bytes)
   }
 
-  function onWheel(event: React.WheelEvent) {
+  function onWheel(event: WheelEvent) {
+    // Only the terminal scrolls, not the page under it.
+    event.preventDefault()
+    const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * LINE_HEIGHT : event.deltaY
+    const steps = (unit: number) => wheelSteps(wheel.current, pixels, unit, event.timeStamp)
     if (event.ctrlKey) {
-      zoom(event.deltaY < 0 ? 1 : -1)
+      const zoomed = steps(WHEEL_STEP)
+      if (zoomed) zoom(zoomed < 0 ? 1 : -1)
       return
     }
     if (info.termId === null || !frame) return
-    const up = event.deltaY < 0
-    const lines = Math.max(1, Math.round(Math.abs(event.deltaY) / 40))
+    if (!frame.mouse && !(frame.altScreen && frame.alternateScroll)) {
+      // The history follows the fingers: a line per line's height.
+      const lines = steps(LINE_HEIGHT)
+      if (lines) void api.terminalScroll(info.termId, -lines)
+      return
+    }
+    const count = steps(WHEEL_STEP)
+    if (!count) return
+    const up = count < 0
     if (frame.mouse) {
-      const rect = event.currentTarget.getBoundingClientRect()
+      const rect = box.current?.getBoundingClientRect()
+      if (!rect) return
       const column = Math.floor((event.clientX - rect.left) / width) + 1
       const row = Math.floor((event.clientY - rect.top) / LINE_HEIGHT) + 1
-      send(wheelBytes(up, column, row).repeat(lines))
-    } else if (frame.altScreen && frame.alternateScroll) {
-      send((up ? (frame.appCursor ? '\x1bOA' : '\x1b[A') : frame.appCursor ? '\x1bOB' : '\x1b[B').repeat(lines))
+      scrolledUp.current = Math.max(0, scrolledUp.current - count)
+      send(wheelBytes(up, column, row).repeat(Math.abs(count)))
     } else {
-      void api.terminalScroll(info.termId, (up ? 1 : -1) * lines * 3)
+      send((up ? (frame.appCursor ? '\x1bOA' : '\x1b[A') : frame.appCursor ? '\x1bOB' : '\x1b[B').repeat(Math.abs(count)))
     }
   }
+  // Not React's onWheel: it can't keep the page from scrolling (passive).
+  const wheelHandler = useRef(onWheel)
+  wheelHandler.current = onWheel
+  useEffect(() => {
+    const pane = box.current
+    if (!pane) return
+    const listen = (event: WheelEvent) => wheelHandler.current(event)
+    pane.addEventListener('wheel', listen, { passive: false })
+    return () => pane.removeEventListener('wheel', listen)
+  }, [])
 
   const cursor = frame?.cursor
   return (
@@ -385,9 +426,8 @@ export function TerminalPane({
         if (Date.now() - pasteKey.current > 2000) return
         pasteKey.current = 0
         const text = event.clipboardData.getData('text/plain')
-        if (text) send(pasteBytes(text, frame?.bracketedPaste ?? false))
+        if (text) type(pasteBytes(text, frame?.bracketedPaste ?? false))
       }}
-      onWheel={onWheel}
       onContextMenu={onContextMenu}
       onMouseDown={onFocus}
       onFocus={onFocus}

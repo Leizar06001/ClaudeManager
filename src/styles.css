@@ -44,6 +44,13 @@
 * {
   box-sizing: border-box;
 }
+/* The window itself never scrolls, nor bounces (macOS): its parts do. */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
 body {
   margin: 0;
 }
