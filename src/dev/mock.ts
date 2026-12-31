@@ -588,7 +588,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
       return host
     }
     case 'local_machine':
-      return { user: 'alex', server: localInstalled, tmux: true }
+      return { user: 'alex', server: localInstalled, tmux: true, installable: true }
     case 'local_install':
       localInstalled = true
       return null

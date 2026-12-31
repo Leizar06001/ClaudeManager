@@ -1,10 +1,12 @@
-//! The computer the app runs on as a machine (Linux): its server listens on
-//! 127.0.0.1 only, and what the app does over ssh elsewhere runs right here,
-//! as this user: shells, tmux windows, files, scripts. No SSH server needed.
+//! The computer the app runs on as a machine (Linux or macOS): its server
+//! listens on 127.0.0.1 only, and what the app does over ssh elsewhere runs
+//! right here, as this user: shells, tmux windows, files, scripts. No SSH
+//! server needed. The app installs the server on Linux only.
 
+use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -21,6 +23,8 @@ pub struct Machine {
     /// Claude Manager's server is installed for this user.
     pub server: bool,
     pub tmux: bool,
+    /// The app can install the server here (Linux: its install script).
+    pub installable: bool,
 }
 
 /// Who the app runs as.
@@ -43,12 +47,49 @@ fn on_path(name: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(name).is_file()))
 }
 
-/// This computer, or `None` when it isn't Linux (the server runs on Linux).
+/// This computer, or `None` when it is neither Linux nor macOS (the server
+/// runs on those).
 pub fn machine() -> AppResult<Option<Machine>> {
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         return Ok(None);
     }
-    Ok(Some(Machine { user: user(), server: server_bin().is_some(), tmux: on_path("tmux") }))
+    Ok(Some(Machine {
+        user: user(),
+        server: server_bin().is_some(),
+        tmux: on_path("tmux"),
+        installable: cfg!(target_os = "linux"),
+    }))
+}
+
+/// macOS: where tmux, python3 and claude usually are. An app opened from
+/// the Finder gets only `/usr/bin:/bin:/usr/sbin:/sbin`, and the shells it
+/// starts read no profile.
+fn usual_dirs(home: &Path) -> [PathBuf; 4] {
+    [home.join(".local/bin"), "/opt/homebrew/bin".into(), "/opt/homebrew/sbin".into(), "/usr/local/bin".into()]
+}
+
+/// Pure: `path` with those of `dirs` it lacks, after it: what it has keeps
+/// coming first (Apple's ssh before another one).
+fn path_with(path: &OsStr, dirs: &[PathBuf]) -> OsString {
+    let mut all: Vec<PathBuf> = std::env::split_paths(path).collect();
+    for dir in dirs {
+        if !all.contains(dir) {
+            all.push(dir.clone());
+        }
+    }
+    std::env::join_paths(all).unwrap_or_else(|_| path.to_owned())
+}
+
+/// macOS: gives the app's PATH the usual folders, for what it runs here
+/// (this computer as a machine: tmux, the scripts). Called first thing,
+/// before any thread.
+pub fn complete_path() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::set_var("PATH", path_with(&path, &usual_dirs(Path::new(&home))));
 }
 
 fn answers(port: u16) -> bool {
@@ -169,6 +210,15 @@ mod tests {
         assert_eq!(install_env(Some(Some(7443)), never).unwrap(), "CM_USER=- CM_LOCAL=1 CM_PORT=7443");
         assert_eq!(install_env(Some(None), never).unwrap(), "CM_USER=- CM_LOCAL=1");
         assert_eq!(install_env(None, || Some(7445)).unwrap(), "CM_NETWORK=ssh CM_USER=- CM_LOCAL=1 CM_PORT=7445");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn adds_the_usual_folders_after_the_path() {
+        let dirs = usual_dirs(Path::new("/Users/alex"));
+        let path = path_with(OsStr::new("/usr/bin:/bin:/opt/homebrew/bin"), &dirs);
+        assert_eq!(path, OsString::from("/usr/bin:/bin:/opt/homebrew/bin:/Users/alex/.local/bin:/opt/homebrew/sbin:/usr/local/bin"));
+        assert_eq!(path_with(&path, &dirs), path);
     }
 
     #[test]

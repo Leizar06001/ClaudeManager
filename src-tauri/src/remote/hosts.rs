@@ -59,7 +59,7 @@ pub struct RemoteHost {
     /// `wsl.exe` where other hosts take ssh.
     #[serde(default)]
     pub wsl_distro: Option<String>,
-    /// The computer the app runs on (Linux): reached on 127.0.0.1, and its
+    /// The computer the app runs on (Linux, macOS): reached on 127.0.0.1, and its
     /// shells, files and commands run right here, as this user: no ssh.
     #[serde(default)]
     pub local: bool,

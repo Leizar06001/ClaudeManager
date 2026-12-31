@@ -30,6 +30,9 @@ export function PairDialog({
   const [overSsh, setOverSsh] = useState(false)
   const [sshTarget, setSshTarget] = useState('')
   const target = parseTarget(sshTarget)
+  const here = useQuery({ queryKey: ['localMachine'], queryFn: api.localMachine, enabled: repair !== null })
+  // This PC, paired as such or reached by SSH: paired again, it needs no SSH.
+  const repairHere = repair !== null && (repair.local === true || (here.data?.server === true && onThisPc(repair)))
 
   async function copyInstall() {
     try {
@@ -64,13 +67,13 @@ export function PairDialog({
   async function pairHere() {
     if (!repair) return
     const host = await action.run('here', () =>
-      repair.local ? api.localPair(null, repair.id) : api.wslPair(repair.wslDistro!, repair.sshUser, null, repair.id),
+      repairHere ? api.localPair(null, repair.id) : api.wslPair(repair.wslDistro!, repair.sshUser, null, repair.id),
     )
     if (host) onPaired(host)
   }
 
   /** A machine ssh gets into: its server makes the code there, nothing to copy. */
-  const repairSsh = repair && !repair.local && !repair.wslDistro ? (repair.sshHost ?? repair.hostname) : null
+  const repairSsh = repair && !repairHere && !repair.wslDistro ? (repair.sshHost ?? repair.hostname) : null
   async function codeOverSsh() {
     if (!repair || !repairSsh) return
     const fetched = await action.run('ssh', () => api.pairingCodeOverSsh(repair.sshUser, repairSsh))
@@ -84,12 +87,15 @@ export function PairDialog({
           Le serveur a été réinstallé, ou l’app a perdu son accès : un nouveau code la rattache à cette machine, qui garde son
           nom, son icône et ses réglages.
         </p>
-        {repair.local || repair.wslDistro ? (
+        {repairHere || repair.wslDistro ? (
           <p>
             <button type="button" className="primary" onClick={pairHere} disabled={action.busy !== null}>
-              {action.busy === 'here' ? 'Appairage…' : repair.local ? 'Appairer ce PC à nouveau' : `Appairer ${repair.wslDistro} à nouveau`}
+              {action.busy === 'here' ? 'Appairage…' : repairHere ? 'Appairer ce PC à nouveau' : `Appairer ${repair.wslDistro} à nouveau`}
             </button>{' '}
-            <span className="small muted">le code est demandé au serveur directement, sans rien recopier.</span>
+            <span className="small muted">
+              le code est demandé au serveur directement, sans rien recopier.
+              {repairHere && !repair.local && ' Ses terminaux, fichiers et commandes tourneront ensuite ici, sans SSH.'}
+            </span>
           </p>
         ) : (
           <>
@@ -109,7 +115,7 @@ export function PairDialog({
           </>
         )}
         <label className="field">
-          {repair.local || repair.wslDistro ? 'Ou colle un code d’appairage' : 'Code d’appairage'}
+          {repairHere || repair.wslDistro ? 'Ou colle un code d’appairage' : 'Code d’appairage'}
           <textarea rows={3} value={code} onChange={(e) => check(e.target.value)} spellCheck={false} autoFocus />
         </label>
         <ErrorText error={previewError} />
@@ -230,6 +236,22 @@ function hostPart(address: string): string {
   return (address.split(':').length === 2 ? address.slice(0, address.lastIndexOf(':')) : address).toLowerCase()
 }
 
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1'])
+
+/**
+ * Pure: a host whose server runs on this PC, paired before as a machine reached by SSH: on this PC's own
+ * address, with no tunnel and no WSL.
+ */
+export function onThisPc(host: RemoteHost): boolean {
+  return (
+    !host.local &&
+    !host.wslDistro &&
+    host.tunnelPort == null &&
+    host.addresses.length > 0 &&
+    host.addresses.every((address) => LOOPBACK.has(hostPart(address)))
+  )
+}
+
 /** Pure: the paired host a tailnet device is, by address or name. */
 export function pairedAs(peer: TailnetPeer, hosts: RemoteHost[]): RemoteHost | undefined {
   const names = new Set([...peer.addresses, peer.dnsName, peer.name].map((name) => name.toLowerCase()))
@@ -321,8 +343,9 @@ function TailnetMachines({ onCode }: { onCode: (code: string) => void }) {
 }
 
 /**
- * The computer the app runs on (Linux): the server installed here, for this user, on 127.0.0.1 only, then
- * paired in one click. Its terminals and files then need no ssh.
+ * The computer the app runs on (Linux, macOS): the server installed here (Linux), for this user, on 127.0.0.1
+ * only, then paired in one click. Its terminals and files then need no ssh. A host paired before that is this
+ * PC, reached by SSH, is paired again as it: it keeps its name, icon and settings.
  */
 function LocalMachine({ onPaired }: { onPaired: (host: RemoteHost) => void }) {
   const [watchUntil, setWatchUntil] = useState(0)
@@ -339,14 +362,17 @@ function LocalMachine({ onPaired }: { onPaired: (host: RemoteHost) => void }) {
     if (done) setWatchUntil(Date.now() + INSTALL_WATCH)
   }
 
+  const paired = (hosts.data ?? []).find((host) => host.local)
+  const overSsh = paired ? undefined : (hosts.data ?? []).find(onThisPc)
+
   async function pair() {
-    const host = await action.run('pair', () => api.localPair(null))
+    const host = await action.run('pair', () => api.localPair(null, overSsh?.id ?? null))
     if (host) onPaired(host)
   }
 
-  // Not Linux.
+  // Neither Linux nor macOS.
   if (!here.data) return null
-  const paired = (hosts.data ?? []).find((host) => host.local)
+  const installable = here.data.installable
   return (
     <div className="callout small">
       <div className="row">
@@ -355,27 +381,41 @@ function LocalMachine({ onPaired }: { onPaired: (host: RemoteHost) => void }) {
           <span className="muted">
             {' '}
             · Claude tourne ici, sous ton utilisateur{here.data.user ? ` (${here.data.user})` : ''} : terminaux et fichiers sans
-            SSH, serveur joignable seulement depuis ce PC.
+            SSH{installable ? ', serveur joignable seulement depuis ce PC' : ''}.
           </span>
         </span>
         {paired ? (
           <Badge tone="ok">appairé : {paired.label}</Badge>
         ) : here.data.server ? (
           <>
-            <button type="button" className="link" onClick={install} disabled={action.busy !== null}>
-              Réinstaller
-            </button>
+            {installable && (
+              <button type="button" className="link" onClick={install} disabled={action.busy !== null}>
+                Réinstaller
+              </button>
+            )}
             <button type="button" className="primary" onClick={pair} disabled={action.busy !== null}>
               {action.busy === 'pair' ? 'Appairage…' : 'Appairer ce PC'}
             </button>
           </>
-        ) : (
+        ) : installable ? (
           <button type="button" className="primary" onClick={install} disabled={action.busy !== null}>
             Installer sur ce PC
           </button>
-        )}
+        ) : null}
       </div>
-      {!paired && !here.data.server && (
+      {overSsh && here.data.server && (
+        <p className="muted">
+          « {overSsh.label} » est ce PC, joint par SSH : l’appairer ici le garde (nom, icône, réglages) et lui retire SSH.
+        </p>
+      )}
+      {!paired && !here.data.server && !installable && (
+        <p className="muted">
+          Sur Mac, l’app n’installe pas le serveur : mets remote-control-conductor-server dans ~/.local/bin et lance-le, puis
+          « Appairer ce PC » apparaît ici.
+        </p>
+      )}
+      {!here.data.tmux && !installable && <p className="warn-text">tmux manque sur ce Mac : brew install tmux.</p>}
+      {!paired && !here.data.server && installable && (
         <p className="muted">
           Une console installe {here.data.tmux ? '' : 'tmux, '}Claude Code et le serveur (ton mot de passe sudo peut être demandé
           une fois), puis « Appairer ce PC » apparaît ici.

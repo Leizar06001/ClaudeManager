@@ -21,6 +21,8 @@ mod wsl;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before any thread: what the app runs here finds tmux (macOS).
+    local::complete_path();
     tauri::Builder::default()
         // No script of theirs in the pages: claude.ai's tabs keep their
         // browser's own functions (see `page_scripts`).

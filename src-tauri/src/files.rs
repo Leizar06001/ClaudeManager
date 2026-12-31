@@ -15,6 +15,9 @@
 //! WSL machines have no SSH: there `wsl.exe --exec` runs the few commands
 //! needed (`find`, `cat`, `mv`…) as the machine's user, each path its own
 //! argument. The only scripts are constants that read them as "$1", "$2".
+//!
+//! This computer as a machine (Linux, macOS): its files are read and
+//! written right here, by the app itself.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
@@ -1228,7 +1231,7 @@ fn with_session<T>(host: &RemoteHost, user: Option<&str>, work: impl Fn(&mut dyn
 // ---- WSL ----
 
 /// A WSL machine's files, through `wsl.exe` as its user; or, without a
-/// distribution, this computer's, through the same commands run right here.
+/// distribution, the same commands run right here (Linux: the tests).
 #[derive(Clone)]
 struct Wsl {
     distro: Option<String>,
@@ -1495,6 +1498,176 @@ impl Fs for Wsl {
         }
         drop(stdin);
         Wsl::finish(&mut child, path)?;
+        Ok(total)
+    }
+}
+
+// ---- This computer ----
+
+/// This computer's files, when it is a machine of the app: read and written
+/// by the app itself, as this user. No command, so the same on Linux and on
+/// macOS (whose `find`, `mv` and `touch` aren't GNU's).
+#[derive(Clone, Copy)]
+struct Here;
+
+/// What an error here about `path` is, for the explorer.
+fn here_failed(err: std::io::Error, path: &str) -> Fail {
+    use std::io::ErrorKind;
+    let why = match err.kind() {
+        ErrorKind::NotFound => Why::NotFound,
+        ErrorKind::PermissionDenied => Why::Permission,
+        ErrorKind::AlreadyExists => Why::Exists,
+        ErrorKind::NotADirectory => Why::NotDir,
+        _ => Why::Other,
+    };
+    let said = if why == Why::Other { err.to_string() } else { String::new() };
+    Fail::Said { why, path: path.to_owned(), said }
+}
+
+/// Pure: what metadata says of an entry named `name`: `own` the entry's
+/// (a link itself), `target` what a link leads to (`None`: nowhere).
+fn here_entry(name: String, own: &std::fs::Metadata, target: Option<&std::fs::Metadata>) -> Entry {
+    let link = own.file_type().is_symlink();
+    let shown = if link { target } else { Some(own) };
+    let kind = match shown {
+        Some(meta) if meta.is_dir() => Kind::Dir,
+        Some(meta) if meta.is_file() => Kind::File,
+        _ => Kind::Other,
+    };
+    #[cfg(unix)]
+    let mode = {
+        use std::os::unix::fs::PermissionsExt;
+        Some(own.permissions().mode() & 0o7777)
+    };
+    #[cfg(not(unix))]
+    let mode = None;
+    Entry {
+        name,
+        kind,
+        link,
+        size: shown.map_or(own.len(), std::fs::Metadata::len),
+        modified: own.modified().ok().and_then(unix_seconds),
+        mode,
+    }
+}
+
+impl Here {
+    fn entry(path: &Path, name: String) -> std::io::Result<Entry> {
+        let own = std::fs::symlink_metadata(path)?;
+        let target = if own.file_type().is_symlink() { std::fs::metadata(path).ok() } else { None };
+        Ok(here_entry(name, &own, target.as_ref()))
+    }
+}
+
+impl Fs for Here {
+    fn home(&mut self) -> Done<String> {
+        let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute());
+        let home = home.and_then(|home| std::fs::canonicalize(home).ok());
+        let home = home.and_then(|home| home.to_str().map(str::to_owned)).filter(|home| path_ok(home));
+        Ok(home.unwrap_or_else(|| "/".to_owned()))
+    }
+
+    fn list(&mut self, dir: &str) -> Done<(String, Vec<Entry>)> {
+        let resolved = std::fs::canonicalize(dir).map_err(|err| here_failed(err, dir))?;
+        let path = resolved.to_str().map(str::to_owned).ok_or_else(|| Fail::Invalid(format!("« {dir} » : un nom illisible")))?;
+        if !resolved.is_dir() {
+            return Err(Fail::Said { why: Why::NotDir, path, said: String::new() });
+        }
+        let mut entries = Vec::new();
+        for item in std::fs::read_dir(&resolved).map_err(|err| here_failed(err, &path))? {
+            let item = item.map_err(|err| here_failed(err, &path))?;
+            // A name that isn't UTF-8 can't be shown nor sent back.
+            let Ok(name) = item.file_name().into_string() else { continue };
+            if !name_ok(&name) {
+                continue;
+            }
+            // Gone meanwhile, or unreadable: not listed, as `find` does.
+            if let Ok(entry) = Here::entry(&item.path(), name) {
+                entries.push(entry);
+            }
+        }
+        Ok((path, entries))
+    }
+
+    fn lstat(&mut self, path: &str) -> Done<Option<Entry>> {
+        match Here::entry(Path::new(path), base_name(path).to_owned()) {
+            Ok(entry) => Ok(Some(entry)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(here_failed(err, path)),
+        }
+    }
+
+    fn mkdir(&mut self, path: &str) -> Done<()> {
+        std::fs::create_dir(path).map_err(|err| here_failed(err, path))
+    }
+
+    fn rename(&mut self, from: &str, to: &str, replace: bool) -> Done<()> {
+        if !replace && std::fs::symlink_metadata(to).is_ok() {
+            return Err(exists(to));
+        }
+        std::fs::rename(from, to).map_err(|err| here_failed(err, from))
+    }
+
+    fn remove_tree(&mut self, path: &str) -> Done<()> {
+        let own = std::fs::symlink_metadata(path).map_err(|err| here_failed(err, path))?;
+        // A link is removed, never what it leads to.
+        let removed = if own.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
+        removed.map_err(|err| here_failed(err, path))
+    }
+
+    fn read(&mut self, path: &str, to: &mut dyn Write, step: &mut dyn FnMut(u64) -> bool) -> Done<u64> {
+        let mut file = File::open(path).map_err(|err| here_failed(err, path))?;
+        let mut buffer = vec![0u8; 1 << 16];
+        let mut total = 0u64;
+        loop {
+            let n = match file.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(err) => return Err(here_failed(err, path)),
+            };
+            to.write_all(&buffer[..n]).map_err(local_err)?;
+            total += n as u64;
+            if !step(n as u64) {
+                return Err(Fail::Cancelled);
+            }
+        }
+        Ok(total)
+    }
+
+    fn write(
+        &mut self,
+        from: &mut dyn Read,
+        path: &str,
+        mode: Option<u32>,
+        modified: Option<i64>,
+        step: &mut dyn FnMut(u64) -> bool,
+    ) -> Done<u64> {
+        let mut file = File::create(path).map_err(|err| here_failed(err, path))?;
+        let mut buffer = vec![0u8; 1 << 16];
+        let mut total = 0u64;
+        loop {
+            let n = fill(from, &mut buffer).map_err(local_err)?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buffer[..n]).map_err(|err| here_failed(err, path))?;
+            total += n as u64;
+            if !step(n as u64) {
+                return Err(Fail::Cancelled);
+            }
+        }
+        #[cfg(unix)]
+        if let Some(mode) = mode {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777)).map_err(|err| here_failed(err, path))?;
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+        // The file's own time, as where it comes from (not essential).
+        if let Some(time) = modified.and_then(system_time) {
+            let _ = file.set_modified(time);
+        }
         Ok(total)
     }
 }
@@ -1787,6 +1960,7 @@ impl Drop for Registered {
 enum Place {
     Ssh(RemoteHost, Option<String>),
     Wsl(Wsl),
+    Here,
 }
 
 impl Place {
@@ -1795,6 +1969,7 @@ impl Place {
         match self {
             Place::Ssh(host, user) => with_session(host, user.as_deref(), work),
             Place::Wsl(wsl) => work(&mut wsl.clone()),
+            Place::Here => work(&mut Here),
         }
     }
 
@@ -1806,6 +1981,7 @@ impl Place {
                 work(&mut session.sftp)
             }
             Place::Wsl(wsl) => work(&mut wsl.clone()),
+            Place::Here => work(&mut Here),
         }
     }
 }
@@ -1838,7 +2014,7 @@ async fn place(host_id: &str) -> AppResult<Place> {
     let list = HostList::default_list()?;
     let host = list.find(host_id)?;
     if host.local {
-        return Ok(Place::Wsl(Wsl { distro: None, user: None }));
+        return Ok(Place::Here);
     }
     let user = user_for(&list, &host).await;
     let Some(distro) = host.wsl_distro.clone() else {
@@ -2522,7 +2698,55 @@ mod tests {
         assert_eq!(error.to_string(), "La machine refuse : /home/alex/x");
     }
 
-    /// This computer's files: the same commands as in WSL, run right here.
+    /// This computer's files, as the explorer sees them: by the app itself.
+    #[cfg(unix)]
+    #[test]
+    fn here_round_trip() {
+        let mut here = Here;
+        assert!(here.home().unwrap().starts_with('/'));
+        let dir = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(dir.path()).unwrap().to_str().unwrap().to_owned();
+        let folder = format!("{base}/a b 'q' $(id)");
+        here.mkdir(&folder).unwrap();
+        assert!(matches!(here.mkdir(&folder), Err(Fail::Said { why: Why::Exists, .. })));
+
+        let file = format!("{folder}/notes.md");
+        let written = here.write(&mut &b"hello"[..], &file, Some(0o600), Some(1_700_000_000), &mut |_| true).unwrap();
+        assert_eq!(written, 5);
+        let entry = here.lstat(&file).unwrap().unwrap();
+        assert_eq!((entry.name.as_str(), entry.kind, entry.size), ("notes.md", Kind::File, 5));
+        assert_eq!((entry.mode, entry.modified), (Some(0o600), Some(1_700_000_000)));
+        let mut read = Vec::new();
+        assert_eq!(here.read(&file, &mut read, &mut |_| true).unwrap(), 5);
+        assert_eq!(read, b"hello");
+        assert!(matches!(here.read(&file, &mut Vec::new(), &mut |_| false), Err(Fail::Cancelled)));
+
+        // A link: listed as what it leads to, removed alone.
+        std::os::unix::fs::symlink(&folder, format!("{base}/link")).unwrap();
+        let (path, mut entries) = here.list(&base).unwrap();
+        assert_eq!(path, base);
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        let seen: Vec<_> = entries.iter().map(|entry| (entry.name.as_str(), entry.kind, entry.link)).collect();
+        assert_eq!(seen, vec![("a b 'q' $(id)", Kind::Dir, false), ("link", Kind::Dir, true)]);
+        assert_eq!(here.list(&format!("{base}/link")).unwrap().0, folder);
+        here.remove_tree(&format!("{base}/link")).unwrap();
+        assert!(here.lstat(&file).unwrap().is_some());
+
+        let other = format!("{folder}/other.md");
+        here.write(&mut &b"x"[..], &other, None, None, &mut |_| true).unwrap();
+        assert!(matches!(here.rename(&other, &file, false), Err(Fail::Said { why: Why::Exists, .. })));
+        here.rename(&other, &file, true).unwrap();
+        assert_eq!(here.lstat(&file).unwrap().unwrap().size, 1);
+
+        assert!(matches!(here.list(&file), Err(Fail::Said { why: Why::NotDir, .. })));
+        assert!(matches!(here.list("/nope-cm"), Err(Fail::Said { why: Why::NotFound, .. })));
+        assert!(here.lstat("/nope-cm").unwrap().is_none());
+        here.remove_tree(&folder).unwrap();
+        assert!(here.lstat(&folder).unwrap().is_none());
+        assert!(matches!(here.remove_tree(&folder), Err(Fail::Said { why: Why::NotFound, .. })));
+    }
+
+    /// The commands WSL runs, tried right here.
     #[cfg(target_os = "linux")]
     #[test]
     fn local_round_trip() {

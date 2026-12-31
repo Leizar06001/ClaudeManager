@@ -211,6 +211,8 @@ export interface LocalMachine {
   /** The server is installed for this user. */
   server: boolean
   tmux: boolean
+  /** The app can install the server here (Linux), not on a Mac. */
+  installable: boolean
 }
 
 /** A WSL distribution on this PC. */

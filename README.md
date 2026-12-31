@@ -89,6 +89,12 @@ la machine. Depuis SSH, il dit quoi faire.
 script pour ton utilisateur, serveur joignable seulement depuis ce PC, puis « Appairer ce PC » l'appaire sans
 code à recopier. Ses terminaux, ses fichiers et ses commandes tournent ensuite directement, sans SSH.
 
+**Le Mac où tourne l'app** : pareil, sans la Session à distance de macOS. L'app n'y installe pas le serveur : une fois
+`remote-control-conductor-server` dans `~/.local/bin` et lancé, « Appairer ce PC » apparaît dans **+ Appairer une
+machine**. Un Mac déjà appairé par SSH (sur `127.0.0.1`) le devient avec **Appairer à nouveau**, sur sa page. L'app
+trouve tmux et python3 dans Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`). La mise à jour du serveur depuis l'app
+reste réservée à Linux.
+
 Une machine déjà appairée dont le serveur a été réinstallé (ou dont l'app a perdu l'accès) : **Appairer à
 nouveau**, sur sa page, avec un nouveau code ; elle garde son nom, son icône et ses réglages.
 

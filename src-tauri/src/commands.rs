@@ -46,7 +46,7 @@ pub async fn host_pair(
     remote::pair(&list()?, secrets::store(), &code, label, over_ssh, None, replace.as_deref()).await
 }
 
-/// This computer as a machine (Linux): `None` elsewhere.
+/// This computer as a machine (Linux, macOS): `None` elsewhere.
 #[tauri::command]
 pub async fn local_machine() -> AppResult<Option<crate::local::Machine>> {
     tauri::async_runtime::spawn_blocking(crate::local::machine)
