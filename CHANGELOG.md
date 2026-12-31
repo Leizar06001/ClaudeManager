@@ -3,6 +3,14 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.12
+
+**Corrigé**
+- Terminaux : le défilement au trackpad allait beaucoup trop vite, chaque petit mouvement comptant pour un cran entier. Il suit maintenant les doigts. À la molette, l'historique avance aussi un peu moins vite.
+- Dans le terminal d'une session, le défilement remontait parfois les requêtes déjà tapées au lieu du texte. Il parcourt maintenant l'historique de la fenêtre ; taper revient en bas. Les terminaux déjà ouverts le prennent en se rouvrant.
+- Sur Mac, ⌘V colle dans les terminaux.
+- Sur Mac, faire défiler un terminal faisait bouger toute la fenêtre de l'app.
+
 ## v0.5.11
 
 **Corrigé**
