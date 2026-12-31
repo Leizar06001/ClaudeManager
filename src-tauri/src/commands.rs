@@ -871,8 +871,10 @@ pub async fn claude_settings_get(host_id: String) -> AppResult<serde_json::Value
 
 /// Sets the model and the effort new sessions start with, for `accounts`
 /// (every account of the host when `None`). `None` for a value: Claude
-/// Code's default. `every_model`: the effort for every model
-/// (`effortLevel`); `effort_models` only for servers before 0.11.0-cm.7.
+/// Code's default. `every_model`: the effort for every model (`effortLevel`,
+/// each model's own taken out), then under `effort_models` too: Claude Code
+/// ignores `effortLevel` there for Opus 5.5 and the models after it. The
+/// server does one or the other, so this takes two changes.
 #[tauri::command]
 pub async fn claude_settings_set(
     host_id: String,
@@ -880,6 +882,21 @@ pub async fn claude_settings_set(
     model: Option<String>,
     effort: Option<String>,
     effort_models: Vec<String>,
+    every_model: bool,
+) -> AppResult<serde_json::Value> {
+    let done = set_claude_model(&host_id, &accounts, &model, &effort, &effort_models, every_model).await?;
+    if every_model && effort.is_some() && !effort_models.is_empty() {
+        return set_claude_model(&host_id, &accounts, &model, &effort, &effort_models, false).await;
+    }
+    Ok(done)
+}
+
+async fn set_claude_model(
+    host_id: &str,
+    accounts: &Option<Vec<String>>,
+    model: &Option<String>,
+    effort: &Option<String>,
+    effort_models: &[String],
     every_model: bool,
 ) -> AppResult<serde_json::Value> {
     let list = list()?;
@@ -890,19 +907,19 @@ pub async fn claude_settings_set(
         "effortModels": effort_models,
         "everyModel": every_model,
     });
-    match remote::set_claude_settings(&list, secrets::store(), &host_id, &change).await {
+    match remote::set_claude_settings(&list, secrets::store(), host_id, &change).await {
         Err(err) if remote::missing_route(&err) => {}
         done => return done,
     }
-    let mut dirs = account_dirs(&list, &host_id).await?;
-    if let Some(names) = &accounts {
+    let mut dirs = account_dirs(&list, host_id).await?;
+    if let Some(names) = accounts {
         dirs.retain(|(name, _)| names.contains(name));
         if dirs.is_empty() {
             return Err(AppError::NotFound(format!("account {}", names.join(", "))));
         }
     }
-    let command = claude_config::set_command(model.as_deref(), effort.as_deref(), &effort_models, every_model, &dirs)?;
-    Ok(serde_json::from_slice(&run_remote(&list, &host_id, command, claude_config::script()).await?)?)
+    let command = claude_config::set_command(model.as_deref(), effort.as_deref(), effort_models, every_model, &dirs)?;
+    Ok(serde_json::from_slice(&run_remote(&list, host_id, command, claude_config::script()).await?)?)
 }
 
 // ---- Tailscale : les règles du Tailnet ----
@@ -1200,10 +1217,20 @@ pub fn port_forwards_at_launch() {
 }
 
 /// Before an update installs (on Windows the installer ends the app without
-/// its exit cleanup): the ssh the app runs stop now.
+/// its exit cleanup): the ssh the app runs stop now. On macOS, the next version
+/// gets the keychain items (see `keychain`).
 #[tauri::command]
 pub fn before_update() {
     crate::tunnel::close_all();
     crate::port_forward::stop_all();
     crate::terminal::close_all();
+    #[cfg(target_os = "macos")]
+    crate::keychain::hand_over();
+}
+
+/// The update didn't install: what `before_update` handed over goes.
+#[tauri::command]
+pub fn update_failed() {
+    #[cfg(target_os = "macos")]
+    crate::keychain::forget_handover();
 }

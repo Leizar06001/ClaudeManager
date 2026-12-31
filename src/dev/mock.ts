@@ -541,6 +541,7 @@ function reply(cmd: string, args: Record<string, unknown>): unknown {
     case 'session_transfer':
       return { moved: true }
     case 'before_update':
+    case 'update_failed':
       return null
     case 'note_read':
       return localStorage.getItem(`demo-note-${(args as { id: string }).id}`) ?? ''

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { api, errorMessage, type RemoteHost, type Settings } from '../api'
 import { useSettings } from '../settings'
-import { EFFORTS, effortLabel, knownEffortModels, modelChange, modelLabel } from '../claudeModels'
+import { EFFORTS, effortLabel, knownEffortModels, modelChange, modelLabel, savedEffort } from '../claudeModels'
 import { ModelChoice } from './ModelPicker'
 import { notify } from '../watcher'
 import { MOD } from './CommandPalette'
@@ -54,7 +54,7 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
   }
 
   async function applyAll() {
-    const what = `${modelLabel(settings.defaultModel)}, effort ${effortLabel(settings.defaultEffort)}`
+    const what = `${modelLabel(settings.defaultModel)}, effort ${effortLabel(savedEffort(settings.defaultEffort))}`
     if (!await ask(`Mettre ${what} sur tous les comptes de ${hosts.length} machine(s) ? Remplace ce que chaque compte avait choisi.`))
       return
     setApplying(true)
@@ -210,7 +210,7 @@ export function SettingsView({ hosts }: { hosts: RemoteHost[] }) {
           <ModelChoice value={settings.defaultModel ?? ''} onChange={(model) => set({ defaultModel: model || null })} />
         </Row>
         <Row label="Effort">
-          <select value={settings.defaultEffort ?? ''} onChange={(e) => set({ defaultEffort: e.target.value || null })}>
+          <select value={savedEffort(settings.defaultEffort) ?? ''} onChange={(e) => set({ defaultEffort: e.target.value || null })}>
             {EFFORTS.map((effort) => (
               <option key={effort.value} value={effort.value}>
                 {effort.label}

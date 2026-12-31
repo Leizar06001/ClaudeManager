@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::error::{AppError, AppResult};
 
-const SERVICE: &str = "claude-manager.remote-host";
+pub const SERVICE: &str = "claude-manager.remote-host";
 
 pub trait SecretStore: Send + Sync {
     fn get(&self, host_id: &str) -> AppResult<Option<String>>;

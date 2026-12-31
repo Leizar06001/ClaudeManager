@@ -534,6 +534,7 @@ export const api = {
   /** The notes of the terminals page, one file each in the app's folder. */
   /** Stops the tunnels, port forwards and terminals: the installer ends the app without its exit cleanup. */
   beforeUpdate: () => invoke<void>('before_update'),
+  updateFailed: () => invoke<void>('update_failed'),
   noteRead: (id: string) => invoke<string>('note_read', { id }),
   noteWrite: (id: string, text: string) => invoke<void>('note_write', { id, text }),
   noteDelete: (id: string) => invoke<void>('note_delete', { id }),
@@ -600,9 +601,9 @@ export const api = {
     accounts: string[] | null
     model: string | null
     effort: string | null
-    /** The effort for every model (`effortLevel`), each model's own taken out. */
+    /** The effort for every model: `effortLevel`, each model's own taken out, then `effortModels`. */
     everyModel: boolean
-    /** For servers before 0.11.0-cm.7, which don't know `everyModel`: the model ids the effort is set for. */
+    /** The model ids and aliases the effort is also written under: the recent models ignore `effortLevel`. */
     effortModels: string[]
   }) => invoke<Record<string, ClaudeSettings>>('claude_settings_set', a),
   hostLimits: (hostId: string) => invoke<Record<string, AccountLimits>>('host_limits', { hostId }),

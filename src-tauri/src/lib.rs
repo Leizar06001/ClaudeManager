@@ -4,6 +4,8 @@ mod discover;
 mod claude_config;
 mod error;
 mod files;
+#[cfg(target_os = "macos")]
+mod keychain;
 mod notes;
 mod page_scripts;
 mod paths;
@@ -23,6 +25,9 @@ mod wsl;
 pub fn run() {
     // Before any thread: what the app runs here finds tmux (macOS).
     local::complete_path();
+    // Before any page or request: what the last version kept in the keychain.
+    #[cfg(target_os = "macos")]
+    keychain::take_over();
     tauri::Builder::default()
         // No script of theirs in the pages: claude.ai's tabs keep their
         // browser's own functions (see `page_scripts`).
@@ -72,6 +77,7 @@ pub fn run() {
             commands::session_stop,
             commands::session_rename,
             commands::before_update,
+            commands::update_failed,
             commands::note_read,
             commands::note_write,
             commands::note_delete,

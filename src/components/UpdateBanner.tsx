@@ -54,6 +54,7 @@ export function UpdateBanner() {
       await update.install()
       await relaunch()
     } catch (caught) {
+      void api.updateFailed().catch(() => {})
       setState({ kind: 'error', message: errorMessage(caught) })
     }
   }

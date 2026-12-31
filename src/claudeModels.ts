@@ -27,7 +27,6 @@ export const EFFORTS: { value: string; label: string }[] = [
   { value: 'medium', label: 'Moyen' },
   { value: 'high', label: 'Élevé' },
   { value: 'xhigh', label: 'Très élevé' },
-  { value: 'max', label: 'Maximum' },
 ]
 
 /** A model id or alias as Claude Code takes it (and the server checks it): `claude-opus-5-6`, `opus[1m]`. */
@@ -59,19 +58,31 @@ export function modelLabel(model: string | null | undefined): string {
   return `${modelName(model.replace(/\[1m\]$/, ''))}${wide ? ' · contexte 1M' : ''}`
 }
 
-/** What old app versions wrote efforts under: kept up to date on servers before 0.11.0-cm.7. */
-const LEGACY_EFFORT_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5']
+/**
+ * What an effort is written under (`modelSettings.<key>.effortLevel`).
+ * Claude Code (2.1.358) ignores the user settings' `effortLevel` for Opus
+ * 5.5 and the models after it, but takes a family's alias as a key: its
+ * latest version, so the next ones too. A level `/effort` saved for that
+ * version wins. The versions before the latest need their own id.
+ */
+const FAMILIES = ['fable', 'opus', 'sonnet', 'haiku']
+const EARLIER_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5']
+
+/** Claude Code ignores a saved `max` (it's for one session, by `/effort`): the level below. */
+export function savedEffort(effort: string | null): string | null {
+  return effort === 'max' ? 'xhigh' : effort
+}
 
 /**
  * The change claude_settings_set takes for a model and an effort. The
- * effort is for every model (`effortLevel`): it then follows an alias to
- * its next version. `effortModels` is only for servers before 0.11.0-cm.7,
- * which don't know `everyModel`: the pinned model's id, or the ids the
- * accounts already have an effort under (`known`).
+ * effort is for every model: `effortLevel` for the older ones, and
+ * `effortModels` for the others, the pinned model and those the accounts
+ * already have an effort under (`known`) included.
  */
 export function modelChange(model: string | null, effort: string | null, known: string[] = []) {
-  const effortModels = model && pinned(model) ? [canonicalModel(model)] : [...new Set([...known, ...LEGACY_EFFORT_MODELS])]
-  return { model, effort, everyModel: true, effortModels }
+  const own = model && pinned(model) ? [canonicalModel(model)] : []
+  const effortModels = [...new Set([...FAMILIES, ...EARLIER_MODELS, ...own, ...known])]
+  return { model, effort: savedEffort(effort), everyModel: true, effortModels }
 }
 
 /** The model ids the host's accounts have an effort of their own under. */
@@ -85,15 +96,20 @@ export function effortLabel(effort: string | null | undefined): string {
 }
 
 /**
- * The effort new sessions start with: `''` none set, `null` different per
- * model. A model's own level wins over every model's (`effort`). With an
- * alias or the plan's default, which model runs isn't known here: one
- * answer only when every level agrees.
+ * The effort new sessions start with: `''` none set, `null` when it depends
+ * on the model that runs. A model's own level wins over its family's. The
+ * one for every model (`effort`) alone doesn't tell: the recent models
+ * ignore it (see `FAMILIES`).
  */
 export function currentEffort(settings: { model: string | null; effort?: string | null; efforts: Record<string, string> }): string | null {
+  const { model, efforts } = settings
+  if (model && pinned(model) && efforts[canonicalModel(model)]) return efforts[canonicalModel(model)]
   const every = settings.effort ?? ''
-  if (settings.model && pinned(settings.model)) return settings.efforts[canonicalModel(settings.model)] ?? every
-  return Object.values(settings.efforts).every((value) => value === every) ? every : null
+  const levels = Object.values(efforts)
+  const family = model ? [model.replace(/\[[^\]]*\]$/, '')].filter((name) => FAMILIES.includes(name)) : FAMILIES
+  const covered = family.length > 0 && family.every((name) => efforts[name])
+  if (!covered) return every || levels.length > 0 ? null : ''
+  return levels.every((level) => level === levels[0]) && (!every || every === levels[0]) ? levels[0] : null
 }
 
 export function isError(settings: ClaudeSettings | undefined): settings is { error: string } {

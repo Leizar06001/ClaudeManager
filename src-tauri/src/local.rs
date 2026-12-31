@@ -170,7 +170,11 @@ pub fn pairing_code() -> AppResult<String> {
     })
 }
 
-/// A shell here, in the home folder: the user's own.
+/// A shell here, in the home folder: the user's own. On macOS an app opened
+/// from the Finder has no locale: UTF-8 then, as Terminal gives its shells.
+#[cfg(target_os = "macos")]
+const SHELL: &str = r#"[ -n "${LC_ALL:-}${LC_CTYPE:-}${LANG:-}" ] || export LC_CTYPE=en_US.UTF-8; cd && exec "${SHELL:-/bin/bash}" -l"#;
+#[cfg(not(target_os = "macos"))]
 const SHELL: &str = r#"cd && exec "${SHELL:-/bin/bash}" -l"#;
 
 /// The program and words for one of the app's terminals: a login shell, or

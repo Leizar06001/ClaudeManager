@@ -13,6 +13,7 @@ import {
   modelOk,
   MODELS,
   OTHER_MODEL,
+  savedEffort,
 } from '../claudeModels'
 import { askText, tell } from '../dialogs'
 import { ErrorText, useAction } from './ui'
@@ -114,7 +115,7 @@ export function ModelPicker({ host, account }: { host: RemoteHost; account: stri
 
   function edit() {
     if (!current || isError(current)) setEditing({ model: '', effort: '' })
-    else setEditing({ model: current.model ?? '', effort: currentEffort(current) ?? '' })
+    else setEditing({ model: current.model ?? '', effort: savedEffort(currentEffort(current) ?? current.effort ?? '') ?? '' })
   }
 
   async function save() {
