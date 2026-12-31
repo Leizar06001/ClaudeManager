@@ -3,6 +3,15 @@
 L'app propose la mise à jour toute seule. Chaque section ci-dessous est
 reprise telle quelle sur la page de sa release.
 
+## v0.5.9
+
+**Amélioré**
+- Le Mac où tourne l'app peut être une machine sans SSH, comme un PC Linux : terminaux, fenêtres tmux, fichiers, usage et réglages tournent directement sur le Mac, sans activer la Session à distance de macOS. « Appairer ce PC » apparaît dans **+ Appairer une machine** quand le serveur est dans `~/.local/bin` et lancé (l'app ne l'installe que sur Linux). Un Mac déjà appairé par SSH, sur `127.0.0.1`, passe en « Ce PC, sans SSH » avec **Appairer à nouveau** sur sa page, en gardant son nom, son icône et ses réglages.
+- Sur Mac, l'app trouve tmux, python3 et claude installés par Homebrew ou dans `~/.local/bin`, même ouverte depuis le Finder.
+
+**Corrigé**
+- L'état d'une machine macOS (mémoire, charge, démarrage) restait vide : il ne savait lire que Linux. La charge se lit aussi quand la session SSH est dans une langue à virgule décimale.
+
 ## v0.5.8
 
 **Corrigé**
